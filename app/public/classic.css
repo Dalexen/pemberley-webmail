@@ -257,3 +257,15 @@ h1 { font-size: 22px; } h2 { font-size: 16px; } h3 { font-size: 13px; font-weigh
 /* A big dashed drop zone for file uploads. */
 .cl-drop { border: 2px dashed #9dbde3; border-radius: 6px; background: #f6faff; padding: 22px; text-align: center; color: var(--cl-muted); }
 .cl-drop.over { background: #e3f0fd; border-color: var(--cl-sky-2); color: var(--cl-text); }
+/* ---- In-page "Are you sure?" and notice boxes (dialog.js) ----
+   A small window with a glossy title bar in the app's own header colours. */
+.cl-dialog { padding: 0; min-width: 300px; max-width: min(440px, calc(100vw - 32px)); border: 1px solid #6f93bd;
+  border-radius: 6px; color: var(--cl-text); font: var(--cl-size) var(--cl-font); background: #fff;
+  box-shadow: 0 10px 32px rgba(10, 30, 60, .35); }
+.cl-dialog::backdrop { background: rgba(20, 40, 70, .35); }
+.cl-dialog-title { padding: 6px 12px; color: #fff; font-weight: bold; text-shadow: 0 1px 0 rgba(0,0,0,.3);
+  border-radius: 5px 5px 0 0;
+  background: linear-gradient(to bottom, var(--cl-sky-1) 0%, var(--cl-sky-2) 55%, var(--cl-sky-3) 100%); }
+.cl-dialog-text { padding: 16px 16px 14px; line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; }
+.cl-dialog-buttons { display: flex; justify-content: flex-end; gap: 8px; padding: 9px 12px; border-top: 1px solid var(--cl-line-soft);
+  border-radius: 0 0 5px 5px; background: linear-gradient(to bottom, var(--cl-bar-1), var(--cl-bar-2)); }

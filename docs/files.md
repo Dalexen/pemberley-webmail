@@ -25,6 +25,7 @@ commented line by line. This page is the map.
 | `app/public/classic.css` | The shared "Classic Live" theme used by every app in this family. |
 | `app/public/style.css` | WebMail-only styles: message list, reading pane, compose form, Options. |
 | `app/public/icons.js` | Same as `app/lib/icons.js`, for the browser. |
+| `app/public/dialog.js` | The shared "Are you sure?" and notice boxes, drawn inside the page in the classic look (the browser's own `confirm()` pop-ups don't show in some embedded browsers). Forms with `data-confirm` ask through it. |
 | `app/public/app.js` | The webmail client in the browser, including Options (addresses and signatures). |
 | `app/public/admin.js` | Admin page helpers: confirm prompts, password-box toggle, Copy buttons. |
 | `app/public/auth.js` | Warns when "Retype password" doesn't match. |

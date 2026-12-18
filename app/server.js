@@ -96,7 +96,7 @@ function withCookies(res, ...cookies) {
 // ---------------------------------------------------------------------------
 // Static files (CSS, scripts, icon).
 // ---------------------------------------------------------------------------
-const STATIC = new Set(['/classic.css', '/style.css', '/icons.js', '/app.js', '/admin.js', '/auth.js', '/icon.svg']); // the only files served
+const STATIC = new Set(['/classic.css', '/style.css', '/icons.js', '/dialog.js', '/app.js', '/admin.js', '/auth.js', '/icon.svg']); // the only files served
 const TYPES = { '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml' };
 function serveStatic(res, pathname) {
   const file = path.join(PUBLIC, pathname.slice(1)); // names come from the fixed list above

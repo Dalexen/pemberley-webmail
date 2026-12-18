@@ -125,7 +125,7 @@ function webmailPage({ csrf, email, displayName }) {
   </div>
   <footer class="cl-footer"><span>&copy; ${new Date().getFullYear()} ${esc(BRAND)}</span> &middot; <span>@${esc(DOMAIN)}</span></footer>
   <div id="toast" class="cl-toast" hidden></div>
-</div>`, { bodyClass: 'pm-mail', scripts: ['/icons.js', '/app.js'] });
+</div>`, { bodyClass: 'pm-mail', scripts: ['/icons.js', '/dialog.js', '/app.js'] });
 }
 
 // ---------- Admin ----------
@@ -157,7 +157,7 @@ function adminShell(title, active, inner, csrf) {
     </nav>
     <main class="cl-main">${inner}</main>
   </div>
-</div>`, { scripts: ['/admin.js'] });
+</div>`, { scripts: ['/dialog.js', '/admin.js'] });
 }
 
 // First visit to /admin: create the administrator password.

@@ -1,14 +1,11 @@
 /* ===========================================================================
-   admin.js — small helpers for the admin pages: "are you sure?" prompts,
-   showing the password box only when "I'll set their password" is chosen,
+   admin.js — small helpers for the admin pages: showing the password box only when "I'll set their password" is chosen,
    and Copy buttons.
    =========================================================================== */
 (function () {
   'use strict';
-  // Forms with data-confirm ask first (e.g. "Remove jane@...?").
-  for (const f of document.querySelectorAll('form[data-confirm]')) {
-    f.addEventListener('submit', (e) => { if (!confirm(f.dataset.confirm)) e.preventDefault(); });
-  }
+  // Forms with data-confirm ask first (e.g. "Remove jane@...?"): dialog.js
+  // shows the question in the page.
 
   // The "Add a person" form: show the password box only for "I'll set their password now".
   const setPw = document.querySelector('.pm-set-pw');

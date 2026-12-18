@@ -9,6 +9,8 @@
   const root = document.getElementById('app');
   const CSRF = root.dataset.csrf;                                  // sent with every change
   const ME = { email: root.dataset.email, name: root.dataset.name }; // who's signed in
+  // Ask a yes/no question in a box on the page (dialog.js); resolves true for yes.
+  const ask = (question, options) => window.ClassicDialog.confirm(question, options);
 
   // Everything the page currently shows.
   const S = {
@@ -244,7 +246,7 @@
   // Empty Deleted or Junk, after asking.
   async function emptyFolder() {
     const mb = S.mailboxes.find((m) => m.id === S.current);
-    if (!confirm(`Permanently delete everything in ${mbName(mb)}? This can't be undone.`)) return;
+    if (!(await ask(`Permanently delete everything in ${mbName(mb)}? This can't be undone.`, { ok: 'Delete forever', danger: true }))) return;
     try {
       const r = await api('/api/empty', { json: { mailboxId: S.current } });
       toast(`Deleted ${r.deleted} message${r.deleted === 1 ? '' : 's'} forever`);
@@ -573,7 +575,7 @@
     if (c.attachments.some((a) => a.uploading)) return toast('Wait for attachments to finish uploading.');
     const data = composeData();
     if (!data.to.trim() && !data.cc.trim() && !data.bcc.trim()) return toast('Add at least one recipient.', { error: true });
-    if (!data.subject.trim() && !confirm('Send this message without a subject?')) return;
+    if (!data.subject.trim() && !(await ask('Send this message without a subject?', { ok: 'Send' }))) return;
     toast('Sending…');
     try {
       await api('/api/send', { json: data });
@@ -598,8 +600,8 @@
   // Cancel: throw the message away (and its saved draft, if they agree).
   async function discard() {
     const c = S.composing;
-    if (c.dirty && !confirm('Discard this message?')) return;
-    if (c.draftId && !confirm('Delete the saved draft too?')) { endCompose(); return refresh(); }
+    if (c.dirty && !(await ask('Discard this message?', { ok: 'Discard', danger: true }))) return;
+    if (c.draftId && !(await ask('Delete the saved draft too?', { ok: 'Delete draft', cancel: 'Keep draft', danger: true }))) { endCompose(); return refresh(); }
     if (c.draftId) await api('/api/action', { json: { action: 'delete', ids: [c.draftId] } }).catch(() => {});
     endCompose();
     refresh();
@@ -609,7 +611,7 @@
   async function leaveCompose() {
     const c = S.composing;
     if (c.dirty) {
-      if (confirm('Save this message as a draft before leaving?')) {
+      if (await ask('Save this message as a draft before leaving?', { ok: 'Save draft', cancel: 'Don\u2019t save' })) {
         if (!(await saveDraft(true))) return false;
       }
     }
@@ -650,8 +652,8 @@
       h('td', {}, h('code', { text: a.address })),
       h('td', {}, h('label', { class: 'cl-small' }, h('input', { type: 'checkbox', checked: a.inbox, onchange: (e) => change({ action: 'inbox', address: a.address, inbox: e.target.checked },
         e.target.checked ? `Mail to ${a.address} now goes to its own inbox.` : `Mail to ${a.address} now goes to your Inbox.`) }), ' Own inbox')),
-      h('td', { class: 'actions' }, h('button', { class: 'cl-btn cl-btn-small cl-btn-danger', type: 'button', text: 'Remove', onclick: () => {
-        if (confirm(`Remove ${a.address}? Mail sent to it will bounce. Mail you already have stays; its folder is removed only if it's empty.`)) change({ action: 'remove', address: a.address }, `Removed ${a.address}.`);
+      h('td', { class: 'actions' }, h('button', { class: 'cl-btn cl-btn-small cl-btn-danger', type: 'button', text: 'Remove', onclick: async () => {
+        if (await ask(`Remove ${a.address}? Mail sent to it will bounce. Mail you already have stays; its folder is removed only if it's empty.`, { ok: 'Remove', danger: true })) change({ action: 'remove', address: a.address }, `Removed ${a.address}.`);
       } }))));
     // One signature box per address.
     const sigs = me.addresses.map((a) => {
