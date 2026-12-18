@@ -651,7 +651,7 @@
       h('td', {}, h('label', { class: 'cl-small' }, h('input', { type: 'checkbox', checked: a.inbox, onchange: (e) => change({ action: 'inbox', address: a.address, inbox: e.target.checked },
         e.target.checked ? `Mail to ${a.address} now goes to its own inbox.` : `Mail to ${a.address} now goes to your Inbox.`) }), ' Own inbox')),
       h('td', { class: 'actions' }, h('button', { class: 'cl-btn cl-btn-small cl-btn-danger', type: 'button', text: 'Remove', onclick: () => {
-        if (confirm(`Remove ${a.address}? Mail sent to it will bounce. Mail you already have stays.`)) change({ action: 'remove', address: a.address }, `Removed ${a.address}.`);
+        if (confirm(`Remove ${a.address}? Mail sent to it will bounce. Mail you already have stays; its folder is removed only if it's empty.`)) change({ action: 'remove', address: a.address }, `Removed ${a.address}.`);
       } }))));
     // One signature box per address.
     const sigs = me.addresses.map((a) => {

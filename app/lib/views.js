@@ -221,7 +221,7 @@ function adminUsersPage({ csrf, users, meta, domains, flashMsg, flashKind, otp, 
         <input type="hidden" name="action" value="inbox"><input type="hidden" name="address" value="${esc(a.address)}">
         <input type="hidden" name="inbox" value="${a.inbox ? '' : 'on'}">
         <button class="cl-btn cl-btn-small" type="submit" title="${a.inbox ? 'Deliver to the main Inbox instead' : 'Give this address its own inbox folder'}">${a.inbox ? 'Own inbox: on' : 'Own inbox: off'}</button></form>
-      <form method="post" action="/admin/users/${esc(u.name)}/aliases" class="pm-inline" data-confirm="Remove ${esc(a.address)}? Mail to it will bounce. Mail already received stays.">${hidden}
+      <form method="post" action="/admin/users/${esc(u.name)}/aliases" class="pm-inline" data-confirm="Remove ${esc(a.address)}? Mail to it will bounce. Mail already received stays; its folder is removed only if it&#39;s empty.">${hidden}
         <input type="hidden" name="action" value="remove"><input type="hidden" name="address" value="${esc(a.address)}">
         <button class="cl-btn cl-btn-small cl-btn-danger" type="submit">Remove</button></form>
     </li>`).join('');

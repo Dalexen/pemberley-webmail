@@ -153,8 +153,13 @@ function filterKey(name) {
 async function syncFilters(s) {
   const name = localPart(s.email);
   const want = filterKey(name);
-  if (want === ((store.load().users[name] || {}).filterVersion || '')) return; // up to date
-  await jmap.syncAliasInboxes(s, want ? want.split(',') : []);
+  const before = (store.load().users[name] || {}).filterVersion || '';
+  if (want === before) return; // up to date
+  // Addresses whose own inbox went away (alias removed, or "Own inbox" turned
+  // off): their folders are removed if empty.
+  const wanted = want ? want.split(',') : [];
+  const dropped = before ? before.split(',').filter((a) => !wanted.includes(a)) : [];
+  await jmap.syncAliasInboxes(s, wanted, dropped);
   store.update((x) => { if (x.users[name]) x.users[name].filterVersion = want; });
 }
 // Check a new alias. Returns { address } or { error }.

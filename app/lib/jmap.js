@@ -312,7 +312,27 @@ const SCRIPT_NAME = 'webmail-aliases'; // the name of our rule on the mail serve
 
 // Install (or replace) the filing rule for `addresses` and make sure each
 // alias folder exists. With no addresses, our rule is turned off and removed.
-async function syncAliasInboxes(sess, addresses) {
+// `dropped`: addresses that no longer have their own inbox; their folders are
+// removed if empty (a folder with mail in it stays, so nothing is lost).
+async function syncAliasInboxes(sess, addresses, dropped = []) {
+  const result = await syncRule(sess, addresses);
+  await removeEmptyFolders(sess, dropped.filter((a) => !addresses.includes(a)));
+  return result;
+}
+// Remove the top-level folders named `names` that hold no mail (never a
+// special folder such as Inbox or Sent).
+async function removeEmptyFolders(sess, names) {
+  if (!names.length) return [];
+  const wanted = names.map((n) => n.toLowerCase());
+  const ids = (await mailboxes(sess))
+    .filter((b) => !b.parentId && !b.role && b.totalEmails === 0 && wanted.includes(b.name.toLowerCase()))
+    .map((b) => b.id);
+  if (!ids.length) return [];
+  const { d } = await request(sess, [['Mailbox/set', { accountId: sess.accountId, destroy: ids, onDestroyRemoveEmails: false }, 'd']]);
+  check(d, 'Remove folder');
+  return ids;
+}
+async function syncRule(sess, addresses) {
   const boxes = await mailboxes(sess);
   // Create missing folders up front, so they show even before mail arrives.
   const missing = addresses.filter((a) => !boxes.find((b) => !b.parentId && b.name.toLowerCase() === a.toLowerCase()));

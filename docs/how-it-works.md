@@ -78,6 +78,10 @@ in that address's signature.
 
   The script is brought up to date when the person signs in or opens
   their mail, and right away when an admin changes it.
+- When an alias is removed, or its "own inbox" is switched off, its folder
+  is removed too, but only if it's empty: a folder with mail in it stays,
+  so nothing is lost. (The previous list of alias inboxes is remembered as
+  `filterVersion`, so WebMail knows which folders were dropped.)
 
 ## Signing in and one-time passwords
 
