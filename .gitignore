@@ -1,0 +1,7 @@
+# Your data and secrets never belong in the repository.
+data/
+*.env
+.env
+# Editor and OS clutter.
+.DS_Store
+node_modules/

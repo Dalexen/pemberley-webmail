@@ -1,0 +1,135 @@
+# =============================================================================
+# Pemberley WebMail for ZimaOS / CasaOS.
+# In the dashboard: App Store › Custom install (the "+" button) › Import, paste
+# this file, change MAIL_DOMAIN (and the icon address if you like), Install.
+# The app downloads its own code from GitHub the first time it starts.
+# Everything is kept in /DATA/AppData/pemberley.
+# =============================================================================
+name: pemberley
+services:
+  stalwart:
+    container_name: pemberley-stalwart
+    image: stalwartlabs/stalwart:v1-alpine
+    user: "0:0"
+    restart: unless-stopped
+    # First start: make an admin password (in /secrets) and a minimal config; then start the mail server.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        mkdir -p /secrets
+        if [ ! -s /secrets/stalwart-admin ]; then
+          umask 077
+          head -c 48 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 32 > /secrets/stalwart-admin
+        fi
+        if [ ! -s /etc/stalwart/config.json ]; then
+          echo '{"@type":"RocksDb","path":"/var/lib/stalwart/","blobSize":4096,"bufferSize":134217728,"poolWorkers":null,"cacheSize":null}' > /etc/stalwart/config.json
+        fi
+        export STALWART_RECOVERY_ADMIN="admin:$$(cat /secrets/stalwart-admin)"
+        exec /usr/local/bin/stalwart --config /etc/stalwart/config.json
+    volumes:
+      - type: bind
+        source: /DATA/AppData/pemberley/stalwart/etc
+        target: /etc/stalwart
+      - type: bind
+        source: /DATA/AppData/pemberley/stalwart/data
+        target: /var/lib/stalwart
+      - type: bind
+        source: /DATA/AppData/pemberley/secrets
+        target: /secrets
+    ports:
+      - target: 993
+        published: "993"
+        protocol: tcp
+      - target: 465
+        published: "465"
+        protocol: tcp
+    x-casaos:
+      ports:
+        - container: "993"
+          description:
+            en_us: IMAP for mail apps
+        - container: "465"
+          description:
+            en_us: Sending from mail apps
+
+  pemberley:
+    container_name: pemberley
+    image: node:22-alpine
+    working_dir: /app
+    restart: unless-stopped
+    depends_on:
+      - stalwart
+    # Install (or update) the app code from the GitHub release, then start it.
+    command:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        # The version to install. Written out in full on each line below, because ZimaOS
+        # expands "$" variables in this command a second time, which would blank them.
+        if [ "$$(cat /app/VERSION 2>/dev/null)" != "1.0.0" ]; then
+          echo "Installing Pemberley WebMail 1.0.0"
+          rm -rf /tmp/pm && mkdir -p /tmp/pm
+          wget -qO- "https://github.com/Dalexen/pemberley-webmail/archive/refs/tags/v1.0.0.tar.gz" | tar xz -C /tmp/pm
+          rm -rf /app/* && cp -r /tmp/pm/*/app/. /app/ && echo "1.0.0" > /app/VERSION
+        fi
+        exec node server.js
+    environment:
+      MAIL_DOMAIN: mail.example.com     # <-- CHANGE ME
+      TZ: UTC
+    ports:
+      - target: 8080
+        published: "8085"
+        protocol: tcp
+    volumes:
+      - type: bind
+        source: /DATA/AppData/pemberley/app
+        target: /app
+      - type: bind
+        source: /DATA/AppData/pemberley/data
+        target: /data
+      - type: bind
+        source: /DATA/AppData/pemberley/secrets
+        target: /secrets
+      - type: bind
+        source: /DATA/AppData/pemberley/tunnel
+        target: /tunnel
+    x-casaos:
+      ports:
+        - container: "8080"
+          description:
+            en_us: Webmail and admin
+
+  cloudflared:
+    container_name: pemberley-tunnel
+    image: cloudflare/cloudflared:latest
+    command: ["tunnel", "--no-autoupdate", "run", "--token-file", "/tunnel/token"]
+    restart: unless-stopped
+    depends_on:
+      - pemberley
+    volumes:
+      - type: bind
+        source: /DATA/AppData/pemberley/tunnel
+        target: /tunnel
+        read_only: true
+
+x-casaos:
+  architectures:
+    - amd64
+    - arm64
+  main: pemberley
+  author: Pemberley WebMail contributors
+  developer: Pemberley WebMail contributors
+  category: Utilities
+  title:
+    en_us: Pemberley WebMail
+  tagline:
+    en_us: Your own email server with a classic webmail look
+  description:
+    en_us: Self-hosted email with webmail, one-time passwords for new people, and receiving through Cloudflare Email Routing.
+  icon: https://raw.githubusercontent.com/Dalexen/pemberley-webmail/main/app/public/icon.svg
+  scheme: http
+  port_map: "8085"
+  index: /

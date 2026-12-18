@@ -1,0 +1,118 @@
+/* ===========================================================================
+   style.css — the parts of the look that only Pemberley WebMail needs.
+   The shared theme (header, toolbar, panes, buttons) is in classic.css.
+   =========================================================================== */
+
+/* ---- Icons drawn by app.js sit inline with text ---- */
+.pm-ic { display: inline-flex; width: 16px; height: 16px; flex: none; vertical-align: -3px; }
+.pm-ic svg, .cl-icon { width: 16px; height: 16px; }
+.cl-table td > .cl-icon { vertical-align: -3px; }
+
+/* ---- "Administrator" tag beside the logo in the admin header ---- */
+.pm-badge { font-size: 11px; padding: 1px 8px; border-radius: 9px; color: #fff; background: rgba(0,0,0,.18);
+  border: 1px solid rgba(255,255,255,.35); }
+
+/* ---- Admin navigation (links rather than list items) ---- */
+.pm-navlist { padding: 2px 6px; }
+
+/* ---- Search box at the top of the folder pane ---- */
+.pm-search { padding: 8px 8px 2px; }
+.pm-search input { padding-left: 22px; background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='6.5' cy='6.5' r='4.3' fill='none' stroke='%233a6ea8' stroke-width='1.5'/%3E%3Cpath d='m9.8 9.8 4.5 4.5' stroke='%233a6ea8' stroke-width='2'/%3E%3C/svg%3E") 5px 50% / 12px no-repeat; }
+
+/* ---- Mail layout: folders | list | reading pane ---- */
+.pm-workspace { background: #fff; }
+.pm-list { width: 42%; min-width: 300px; max-width: 560px; display: flex; flex-direction: column; border-right: 1px solid var(--cl-line); }
+.pm-reader { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: auto; background: #fff; }
+/* While writing a message, the compose form takes the whole width (the list hides). */
+.pm-workspace.composing .pm-list { display: none; }
+
+/* ---- List heading: folder name and count ---- */
+.pm-list-head { display: flex; align-items: baseline; gap: 10px; padding: 8px 10px 6px; border-bottom: 1px solid var(--cl-line);
+  background: linear-gradient(to bottom, #fff, #f1f6fc); }
+.pm-list-head h2 { margin: 0; font-size: 17px; color: #1d4f8c; }
+
+/* ---- Message rows ---- */
+.pm-messages { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1; }
+.pm-msg {
+  display: grid; grid-template-columns: 18px 20px 1fr auto; grid-template-rows: auto auto; column-gap: 4px;
+  padding: 5px 8px 5px 6px; border-bottom: 1px solid var(--cl-line-soft); cursor: pointer; align-items: center;
+}
+.pm-msg:hover { background: var(--cl-hover); }
+.pm-msg.selected { background: linear-gradient(to bottom, var(--cl-sel-1), var(--cl-sel-2)); box-shadow: inset 0 0 0 1px var(--cl-sel-line); }
+.pm-msg .pm-check { grid-row: 1 / span 2; margin: 0; }
+.pm-msg > .pm-ic { grid-row: 1 / span 2; }                           /* the envelope */
+.pm-from { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pm-date { color: var(--cl-muted); font-size: 11px; white-space: nowrap; text-align: right; }
+.pm-subj { grid-column: 3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #34495e; }
+.pm-subj b { font-weight: normal; }
+.pm-prev { color: var(--cl-muted); }
+.pm-icons { grid-column: 4; display: flex; gap: 2px; justify-content: flex-end; align-items: center; }
+.pm-msg.unread .pm-from, .pm-msg.unread .pm-subj b { font-weight: bold; color: #10233b; }  /* unread = bold */
+.pm-flag { background: none; border: 0; padding: 0; cursor: pointer; opacity: .55; line-height: 0; }
+.pm-flag.on, .pm-msg:hover .pm-flag { opacity: 1; }
+.pm-list-empty { padding: 30px 14px; color: var(--cl-muted); text-align: center; }
+.pm-more { padding: 6px; text-align: center; }
+.pm-more:empty { display: none; }
+
+/* ---- Reading pane ---- */
+.pm-empty { margin: auto; color: var(--cl-muted); font-size: 13px; padding: 40px; }
+.pm-read-head { padding: 10px 14px 8px; border-bottom: 1px solid var(--cl-line-soft); background: linear-gradient(to bottom, #fbfdff, #f1f6fc); }
+.pm-read-subj { font-size: 18px; margin: 0 0 6px; color: #10233b; }
+.pm-read-meta { border-collapse: collapse; font-size: 12px; }
+.pm-read-meta th { text-align: right; font-weight: normal; color: var(--cl-muted); padding: 1px 8px 1px 0; vertical-align: top; white-space: nowrap; }
+.pm-read-meta td { padding: 1px 0; }
+.pm-reader > .cl-note { margin: 8px 14px 0; }
+.pm-atts { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 14px 0; }
+.pm-att { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border: 1px solid var(--cl-line); border-radius: 3px;
+  background: linear-gradient(to bottom, #fff, #eef4fb); white-space: nowrap; color: var(--cl-text); }
+.pm-att:hover { text-decoration: none; border-color: #7fa7d6; }
+.pm-x { border: 0; background: none; cursor: pointer; color: var(--cl-bad); font-size: 14px; line-height: 1; padding: 0 0 0 4px; }
+.pm-body-frame { flex: 1; width: 100%; min-height: 320px; border: 0; margin-top: 6px; }
+
+/* ---- Compose form ---- */
+.pm-compose { display: flex; flex-direction: column; flex: 1; padding: 0 0 10px; }
+.pm-compose-title { padding: 8px 14px; font-size: 17px; color: #1d4f8c; border-bottom: 1px solid var(--cl-line-soft);
+  background: linear-gradient(to bottom, #fff, #f1f6fc); }
+.pm-compose-fields { width: 100%; border-collapse: collapse; margin: 6px 0 0; }
+.pm-compose-fields th { width: 70px; text-align: right; font-weight: normal; color: #34495e; padding: 3px 8px 3px 14px; white-space: nowrap; }
+.pm-compose-fields td { padding: 3px 14px 3px 0; }
+.pm-compose-fields td .cl-input { width: 100%; }
+.pm-cc-toggle { display: inline-block; margin-top: 2px; font-size: 11px; }
+.pm-insert { padding: 4px 14px 4px 92px; font-size: 11px; color: var(--cl-muted); }
+.pm-compose-atts { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 14px 0 92px; }
+.pm-compose-text { flex: 1; min-height: 260px; margin: 6px 14px 0; padding: 8px; resize: none; border: 1px solid #a5b9d1;
+  font: 13px/1.45 var(--cl-font); box-shadow: inset 0 1px 2px rgba(0,0,0,.08); }
+.pm-compose-text:focus { outline: none; border-color: #3c86d4; }
+
+/* ---- Admin bits ---- */
+.cl-field > span.pm-addr { display: flex; align-items: center; gap: 4px; margin: 0; font-weight: normal; font-size: 12px; color: inherit; }
+.pm-addr input { flex: 1; }
+.pm-addr em { font-style: normal; color: var(--cl-muted); white-space: nowrap; }
+.pm-otp { border-color: #e0c95a; }
+.pm-otp .cl-box-title { background: linear-gradient(to bottom, #fffbe3, #fbefb5); border-color: #e0c95a; color: #6b5200; }
+.pm-otp-value code { font-size: 18px; padding: 3px 10px; background: #fffdf0; border: 1px dashed #d3b94a; border-radius: 3px; }
+.pm-dns code, .pm-wrap { word-break: break-all; font-size: 11px; }
+.pm-perms td { padding: 2px 8px; }
+.pm-steps { margin: 0; padding-left: 20px; }
+.pm-steps li { margin: 3px 0; }
+.pm-status { list-style: none; margin: 0; padding: 0; }
+.pm-status li { padding: 4px 0; }
+
+/* ---- "Back to list" link: only needed when list and reader take turns ---- */
+.pm-back { display: none; margin-bottom: 4px; font-size: 11px; }
+
+/* ---- Medium screens: list and reader take turns (folders stay) ---- */
+@media (max-width: 1000px) {
+  .pm-list { width: auto; flex: 1; max-width: none; border-right: 0; }
+  .pm-reader { display: none; }
+  .pm-workspace.reading .pm-list, .pm-workspace.composing .pm-list { display: none; }
+  .pm-workspace.reading .pm-reader, .pm-workspace.composing .pm-reader { display: flex; }
+  .pm-back { display: inline-block; }
+}
+/* ---- Small screens (phones): icons-only toolbar ---- */
+@media (max-width: 640px) {
+  .cl-toolbar { overflow-x: auto; }
+  .cl-tool .cl-label { display: none; }
+  .pm-list { min-width: 0; }
+  .pm-insert, .pm-compose-atts { padding-left: 14px; }
+}

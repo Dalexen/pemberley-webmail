@@ -1,0 +1,258 @@
+/* ===========================================================================
+   "Classic Live" theme — shared by Pemberley WebMail, Netherfield NetBoot,
+   Rosings Arcade and Longbourn Podcasts.
+   ---------------------------------------------------------------------------
+   A late-2000s web-app look: glossy sky-blue header, gradient toolbars,
+   light-blue navigation pane, table-style lists and glossy buttons.
+   All artwork is drawn with CSS gradients and inline SVG; no images needed.
+   =========================================================================== */
+
+/* ---- Colours and sizes used everywhere (change these to re-tint the theme) ---- */
+:root {
+  --cl-font: "Segoe UI", Tahoma, Verdana, "Lucida Grande", Arial, sans-serif; /* body text */
+  --cl-size: 12px;              /* base text size, like the era's 0.75em */
+  --cl-text: #1e2b3c;           /* normal text */
+  --cl-muted: #6b7a8c;          /* secondary text */
+  --cl-link: #0e5cb5;           /* links */
+  --cl-sky-1: #6fb3ee;          /* header gradient, top */
+  --cl-sky-2: #2f7fd0;          /* header gradient, middle */
+  --cl-sky-3: #1c5aa6;          /* header gradient, bottom */
+  --cl-bar-1: #fdfeff;          /* toolbar gradient, top */
+  --cl-bar-2: #e2ecf7;          /* toolbar gradient, bottom */
+  --cl-line: #b9cde3;           /* pane borders */
+  --cl-line-soft: #e3ebf5;      /* row separators */
+  --cl-pane: #eef4fb;           /* navigation pane background */
+  --cl-hover: #eaf3fd;          /* row hover */
+  --cl-sel-1: #dcebfb;          /* selection gradient, top */
+  --cl-sel-2: #c2daf6;          /* selection gradient, bottom */
+  --cl-sel-line: #84aee0;       /* selection border */
+  --cl-ok: #2f8a2f;             /* success green */
+  --cl-warn: #c66a00;           /* warning orange */
+  --cl-bad: #c42b1c;            /* error red */
+}
+
+/* ---- Page basics ---- */
+* { box-sizing: border-box; }                                  /* sizes include borders */
+html, body { margin: 0; height: 100%; }                         /* fill the window */
+body { font: var(--cl-size)/1.4 var(--cl-font); color: var(--cl-text); background: #fff; }
+a { color: var(--cl-link); text-decoration: none; }             /* era links: no underline… */
+a:hover { text-decoration: underline; }                          /* …until hovered */
+button, input, select, textarea { font: inherit; color: inherit; } /* form controls match text */
+[hidden] { display: none !important; }                           /* always honour "hidden" */
+.cl-muted { color: var(--cl-muted); }                            /* grey helper text */
+.cl-small { font-size: 11px; }                                   /* footnotes */
+h1, h2, h3 { font-weight: normal; margin: 0 0 10px; color: #1d4f8c; } /* blue headings */
+h1 { font-size: 22px; } h2 { font-size: 16px; } h3 { font-size: 13px; font-weight: bold; }
+
+/* ---- Header: the glossy blue band at the top of every page ---- */
+.cl-header {
+  position: relative; height: 56px; color: #fff; display: flex; align-items: center; gap: 18px;
+  padding: 0 16px; overflow: hidden;
+  /* three-stop sky gradient, plus a bright gloss line along the top */
+  background: linear-gradient(to bottom, var(--cl-sky-1) 0%, var(--cl-sky-2) 55%, var(--cl-sky-3) 100%);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.45), 0 1px 0 #164a8a;
+}
+/* the soft "swoosh" decoration drawn behind the header content */
+.cl-header::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background:
+    radial-gradient(120% 140% at 85% -40%, rgba(255,255,255,.35) 0 38%, transparent 39%),
+    radial-gradient(90% 120% at 100% 140%, rgba(255,255,255,.18) 0 45%, transparent 46%);
+}
+.cl-header > * { position: relative; }                           /* content above the swoosh */
+.cl-brand { display: flex; align-items: center; gap: 8px; font-size: 21px; white-space: nowrap;
+  text-shadow: 0 1px 2px rgba(0,0,0,.35); color: #fff; }         /* app name with soft shadow */
+.cl-brand:hover { text-decoration: none; }
+.cl-brand svg { width: 30px; height: 30px; filter: drop-shadow(0 1px 1px rgba(0,0,0,.3)); }
+.cl-brand small { font-size: 12px; opacity: .85; margin-left: 2px; }
+.cl-header-links { margin-left: auto; display: flex; align-items: center; gap: 14px; font-size: 11px; }
+.cl-header-links a, .cl-header-links button { color: #fff; background: none; border: 0; padding: 0; cursor: pointer; }
+.cl-header-links strong { font-weight: 600; }
+
+/* ---- Toolbar: the light gradient strip under the header ---- */
+.cl-toolbar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 2px; min-height: 34px; padding: 3px 8px;
+  background: linear-gradient(to bottom, var(--cl-bar-1), var(--cl-bar-2));
+  border-bottom: 1px solid var(--cl-line);
+}
+.cl-toolbar .cl-sep { width: 1px; align-self: stretch; margin: 4px 6px; background: #c3d4e8; box-shadow: 1px 0 #fff; }
+.cl-toolbar .cl-spacer { flex: 1; }
+/* toolbar buttons are flat until hovered, then get a glossy outline */
+.cl-tool {
+  display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 8px;
+  border: 1px solid transparent; border-radius: 3px; background: none; cursor: pointer; color: #1e3a5f; white-space: nowrap;
+}
+.cl-tool:hover:not(:disabled) {
+  border-color: #9ebde3; text-decoration: none;
+  background: linear-gradient(to bottom, #fbfdff 0%, #e9f2fc 49%, #d6e6f9 50%, #e4effb 100%);
+}
+.cl-tool:active:not(:disabled) { background: linear-gradient(to bottom, #cfe1f7, #e2eefb); }
+.cl-tool:disabled { opacity: .45; cursor: default; }
+.cl-tool svg { width: 16px; height: 16px; flex: none; }
+.cl-tool.cl-strong { font-weight: 600; }
+.cl-caret::after { content: "▾"; font-size: 9px; margin-left: 2px; opacity: .7; }
+
+/* ---- Buttons in forms and dialogs: the classic glossy pill-ish button ---- */
+.cl-btn {
+  display: inline-block; min-width: 72px; height: 24px; padding: 0 12px; line-height: 22px; text-align: center;
+  border: 1px solid #8ba6c6; border-radius: 3px; cursor: pointer; color: #15324f; white-space: nowrap;
+  background: linear-gradient(to bottom, #ffffff 0%, #f1f6fc 49%, #dde8f5 50%, #eaf1fa 100%);
+  box-shadow: inset 0 1px 0 #fff;
+}
+.cl-btn:hover:not(:disabled) { border-color: #3c7fb1; text-decoration: none;
+  background: linear-gradient(to bottom, #f4fbff 0%, #e3f3fd 49%, #c4e5fb 50%, #d9effd 100%); }
+.cl-btn:active:not(:disabled) { background: linear-gradient(to bottom, #c4e5fb, #e5f4fd); }
+.cl-btn:disabled { opacity: .5; cursor: default; }
+.cl-btn-primary { color: #fff; border-color: #1d5ea8; text-shadow: 0 -1px 0 rgba(0,0,0,.25);
+  background: linear-gradient(to bottom, #7cbcf3 0%, #4b9ae6 49%, #2b7bd2 50%, #3c8ddc 100%);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.5); }
+.cl-btn-primary:hover:not(:disabled) { border-color: #134b8c;
+  background: linear-gradient(to bottom, #8cc7f6 0%, #5aa6ec 49%, #2f84dc 50%, #4597e3 100%); }
+.cl-btn-danger { color: var(--cl-bad); }
+.cl-btn-small { min-width: 0; height: 20px; line-height: 18px; padding: 0 8px; font-size: 11px; }
+
+/* ---- Text fields: white with a slight inset shadow ---- */
+.cl-input, .cl-field input:not([type=radio]):not([type=checkbox]), .cl-field select, .cl-field textarea {
+  width: 100%; height: 24px; padding: 2px 5px; border: 1px solid #a5b9d1; border-radius: 2px; background: #fff;
+  box-shadow: inset 0 1px 2px rgba(0,0,0,.08); outline: none;
+}
+.cl-field textarea { height: auto; min-height: 80px; }
+.cl-input:focus, .cl-field input:focus, .cl-field select:focus, .cl-field textarea:focus {
+  border-color: #3c86d4; box-shadow: 0 0 0 2px rgba(60,134,212,.18);
+}
+.cl-field { display: block; margin: 0 0 10px; }                  /* a label + its input */
+.cl-field > span, .cl-field > legend { display: block; margin-bottom: 3px; color: #34495e; font-weight: 600; font-size: 11px; }
+.cl-radio { border: 0; padding: 0; margin: 0 0 10px; }
+.cl-radio label { display: block; margin: 3px 0; cursor: pointer; }
+
+/* ---- Navigation pane (left column) ---- */
+.cl-nav { width: 196px; flex: none; background: var(--cl-pane); border-right: 1px solid var(--cl-line); overflow-y: auto; padding-bottom: 12px; }
+.cl-nav-head {                                                   /* little section headings */
+  margin: 8px 6px 2px; padding: 2px 6px; font-size: 11px; font-weight: bold; color: #305b8e;
+  border-bottom: 1px solid #cddcee;
+}
+.cl-nav ul { list-style: none; margin: 0; padding: 2px 6px; }
+.cl-nav li, .cl-nav a.cl-item {
+  display: flex; align-items: center; gap: 6px; padding: 3px 6px; margin: 1px 0; border: 1px solid transparent;
+  border-radius: 3px; cursor: pointer; color: var(--cl-text); white-space: nowrap; overflow: hidden;
+}
+.cl-nav li:hover, .cl-nav a.cl-item:hover { background: #e2eefb; text-decoration: none; }
+.cl-nav li.active, .cl-nav a.cl-item.active {                    /* the selected folder */
+  background: linear-gradient(to bottom, var(--cl-sel-1), var(--cl-sel-2)); border-color: var(--cl-sel-line); font-weight: 600;
+}
+.cl-nav li.drop-target { border: 1px dashed #2f7fd0; }
+.cl-nav svg { width: 16px; height: 16px; flex: none; }
+.cl-nav .cl-name { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+.cl-nav .cl-count { font-weight: bold; color: #1d4f8c; }
+
+/* ---- Main layout: header, toolbar, then panes that fill the rest ---- */
+.cl-app { height: 100vh; display: flex; flex-direction: column; }
+.cl-body { flex: 1; display: flex; min-height: 0; }
+.cl-main { flex: 1; min-width: 0; overflow: auto; padding: 14px 18px 30px; }
+
+/* ---- Table-style lists (messages, files, episodes) ---- */
+.cl-table { width: 100%; border-collapse: collapse; }
+.cl-table th {
+  text-align: left; font-weight: normal; color: #34495e; padding: 3px 6px; white-space: nowrap; font-size: 11px;
+  background: linear-gradient(to bottom, #ffffff, #e9f0f8); border-bottom: 1px solid var(--cl-line); border-right: 1px solid #dde7f2;
+}
+.cl-table td { padding: 4px 6px; border-bottom: 1px solid var(--cl-line-soft); vertical-align: middle; }
+.cl-table tbody tr:hover { background: var(--cl-hover); }
+.cl-table tr.selected td { background: linear-gradient(to bottom, var(--cl-sel-1), var(--cl-sel-2)); }
+.cl-table .num { text-align: right; white-space: nowrap; }
+.cl-table .nowrap { white-space: nowrap; }
+.cl-table .actions { text-align: right; white-space: nowrap; }
+.cl-table .actions form { display: inline; }
+
+/* ---- Boxes: rounded white panels with a blue title bar ---- */
+.cl-box { border: 1px solid var(--cl-line); border-radius: 4px; background: #fff; margin: 0 0 14px; overflow: hidden; overflow-x: auto; }
+.cl-box > h2, .cl-box > .cl-box-title {
+  margin: 0; padding: 5px 10px; font-size: 12px; font-weight: bold; color: #1d4f8c;
+  background: linear-gradient(to bottom, #f7fbff, #dde9f6); border-bottom: 1px solid var(--cl-line);
+}
+.cl-box-body { padding: 10px 12px; }
+.cl-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 18px; }
+.cl-grid .cl-wide { grid-column: 1 / -1; }
+
+/* ---- Status messages ---- */
+.cl-note { padding: 6px 10px 6px 30px; margin: 0 0 12px; border: 1px solid #e5d27a; border-radius: 3px; position: relative;
+  background: #fff9d7; }
+.cl-note::before { content: "i"; position: absolute; left: 9px; top: 6px; width: 14px; height: 14px; border-radius: 50%;
+  background: #2f7fd0; color: #fff; font: bold 10px/14px Georgia, serif; text-align: center; }
+.cl-note.ok { background: #eaf7e6; border-color: #a9d79c; } .cl-note.ok::before { content: "✓"; background: var(--cl-ok); font-family: var(--cl-font); }
+.cl-note.error { background: #fdeceb; border-color: #eba59e; } .cl-note.error::before { content: "!"; background: var(--cl-bad); }
+.cl-note.warn { background: #fff4e0; border-color: #f0c37a; } .cl-note.warn::before { content: "!"; background: var(--cl-warn); }
+.cl-pill { display: inline-block; white-space: nowrap; padding: 0 7px; border-radius: 9px; font-size: 11px; line-height: 16px; border: 1px solid; }
+.cl-pill.ok { color: var(--cl-ok); background: #eef8ea; border-color: #b6dcab; }
+.cl-pill.wait { color: #1d4f8c; background: #eaf2fc; border-color: #b4cdec; }
+.cl-pill.bad { color: var(--cl-bad); background: #fdeeed; border-color: #efb4ad; }
+.cl-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; }
+.cl-dot.ok { background: radial-gradient(circle at 35% 35%, #9be08f, #2f8a2f); }
+.cl-dot.bad { background: radial-gradient(circle at 35% 35%, #f5a39a, #c42b1c); }
+
+/* ---- Pop-up menus ---- */
+.cl-menu { position: absolute; z-index: 30; min-width: 170px; padding: 2px; background: #fff; border: 1px solid #97b1d1;
+  box-shadow: 2px 3px 8px rgba(0,0,0,.22); border-radius: 2px; max-height: 60vh; overflow: auto; }
+.cl-menu button, .cl-menu a { display: block; width: 100%; text-align: left; padding: 4px 18px; border: 1px solid transparent;
+  background: none; cursor: pointer; color: var(--cl-text); border-radius: 2px; white-space: nowrap; }
+.cl-menu button:hover, .cl-menu a:hover { background: linear-gradient(to bottom, #eef5fd, #d9e8fa); border-color: #a9c6ea; text-decoration: none; }
+.cl-menu hr { border: 0; border-top: 1px solid #e0e8f2; margin: 2px 0; }
+
+/* ---- Toast: a small yellow notice at the top of the list ---- */
+.cl-toast { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); z-index: 50; padding: 4px 14px;
+  background: #fff4b8; border: 1px solid #e0c95a; border-radius: 3px; box-shadow: 0 2px 6px rgba(0,0,0,.18); display: flex; gap: 12px; }
+.cl-toast.error { background: #fde1de; border-color: #e09a92; }
+.cl-toast button { background: none; border: 0; color: var(--cl-link); cursor: pointer; padding: 0; text-decoration: underline; }
+
+/* ---- Footer ---- */
+.cl-footer { padding: 6px 16px; font-size: 11px; color: var(--cl-muted); border-top: 1px solid var(--cl-line-soft); background: #fafcfe; }
+.cl-footer a { color: var(--cl-muted); margin-right: 12px; }
+
+/* ---- Sign-in screen: a big sky background with a white sign-in card ---- */
+.cl-signin-page {
+  min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px;
+  background:
+    radial-gradient(70% 55% at 20% 105%, rgba(255,255,255,.35), transparent 60%),
+    radial-gradient(60% 50% at 90% -10%, rgba(255,255,255,.45), transparent 60%),
+    linear-gradient(to bottom, #9fd3f7 0%, #5aa5e6 45%, #2a74c6 100%);
+}
+.cl-signin-brand { display: flex; align-items: center; gap: 12px; color: #fff; font-size: 34px; margin-bottom: 18px;
+  text-shadow: 0 2px 4px rgba(0,0,0,.3); }
+.cl-signin-brand svg { width: 52px; height: 52px; filter: drop-shadow(0 2px 2px rgba(0,0,0,.25)); }
+.cl-signin-card { width: 360px; max-width: 100%; background: #fff; border: 1px solid #7fa7d6; border-radius: 6px;
+  box-shadow: 0 8px 28px rgba(10,50,100,.35); overflow: hidden; }
+.cl-signin-card > h1 { margin: 0; padding: 9px 16px; font-size: 15px; color: #1d4f8c;
+  background: linear-gradient(to bottom, #fbfdff, #e1ecf8); border-bottom: 1px solid #c3d6ec; }
+.cl-signin-card .cl-box-body { padding: 16px; }
+.cl-signin-foot { margin-top: 18px; color: rgba(255,255,255,.9); font-size: 11px; text-shadow: 0 1px 1px rgba(0,0,0,.3); }
+
+/* ---- Small screens: hide the navigation pane, stack things ---- */
+@media (max-width: 640px) {
+  .cl-nav { display: none; }
+  .cl-brand span { display: none; }
+  .cl-grid { grid-template-columns: 1fr; }
+  .cl-main { padding: 10px; }
+}
+
+/* ---- Extras shared by the sister apps (added with Netherfield NetBoot) ---- */
+/* Icons from icons.js are 16×16 wherever they appear, unless a rule above sizes them. */
+.cl-icon { width: 16px; height: 16px; vertical-align: -3px; flex: none; }
+/* A small rounded label next to the brand, e.g. "Administrator". */
+.cl-badge { font-size: 11px; padding: 1px 8px; border-radius: 9px; color: #fff; background: rgba(0,0,0,.18);
+  border: 1px solid rgba(255,255,255,.35); }
+/* Navigation made of links rather than list items. */
+.cl-navlist { padding: 2px 6px; }
+/* A glossy progress bar: <div class="cl-progress"><i style="width:40%"></i></div> */
+.cl-progress { position: relative; height: 14px; min-width: 120px; border: 1px solid #8eb0d6; border-radius: 3px;
+  background: linear-gradient(to bottom, #f3f6fa, #fff); overflow: hidden; }
+.cl-progress > i { position: absolute; left: 0; top: 0; bottom: 0; width: 0;
+  background: linear-gradient(to bottom, #a9e08a 0%, #6cc04a 45%, #4fa830 55%, #7fd05c 100%); transition: width .4s; }
+.cl-progress.blue > i { background: linear-gradient(to bottom, #b9dbfb 0%, #6fb3ee 45%, #3f8fd8 55%, #7cc0f5 100%); }
+/* Numbered how-to steps. */
+.cl-steps { margin: 0; padding-left: 20px; }
+.cl-steps li { margin: 4px 0; }
+/* Monospace text that may wrap anywhere (addresses, paths, keys). */
+.cl-code { font-family: Consolas, "Lucida Console", Menlo, monospace; font-size: 11px; word-break: break-all; }
+/* A big dashed drop zone for file uploads. */
+.cl-drop { border: 2px dashed #9dbde3; border-radius: 6px; background: #f6faff; padding: 22px; text-align: center; color: var(--cl-muted); }
+.cl-drop.over { background: #e3f0fd; border-color: var(--cl-sky-2); color: var(--cl-text); }
