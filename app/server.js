@@ -115,6 +115,19 @@ function normalizeEmail(s) {
 }
 // "jane@mail.example.com" → "jane"
 function localPart(email) { return email.split('@')[0]; }
+// What someone typed to sign in → { email } of their account, or { error }.
+// Takes a user name ("jane"), their own address, or one of their aliases;
+// an address on any other domain (often a typo) gets a clear message.
+async function signInAddress(typed) {
+  const email = normalizeEmail(typed);
+  const domain = domains.of(email);
+  if (domain === DOMAIN) return { email };
+  const hint = `Use your user name (like ${localPart(email) || 'jane'}) or your @${DOMAIN} address.`;
+  if (!domains.isOurs(email)) return { error: `${email} isn't an address on this mail server. ${hint}` };
+  // An alias: sign in to the account it belongs to.
+  const owner = (await stalwart.listUsers()).find((u) => u.aliases.includes(email));
+  return owner ? { email: owner.email.toLowerCase() } : { error: `${email} isn't anyone's address yet. ${hint}` };
+}
 // The mail server's record for an address, or null.
 async function userRecord(email) {
   return (await stalwart.listUsers()).find((u) => u.email.toLowerCase() === email.toLowerCase()) || null;
@@ -223,7 +236,12 @@ async function handleLogin(req, res) {
   // Show the form again with an error (and the email they typed).
   const again = (error, status, email) => U.html(res, V.loginPage({ csrf, error, email }), status);
   if (!csrfOk(req, f.csrf)) return again('Your session timed out. Please try again.', 400, f.email);
-  const email = normalizeEmail(f.email);
+  let found;
+  try { found = await signInAddress(f.email); } catch {
+    return again('The mail server is not responding. Try again in a minute.', 503, f.email);
+  }
+  if (found.error) return again(found.error, 401, f.email);
+  const email = found.email;
   const key = U.clientIp(req) + '|' + email; // rate-limit per address and device
   if (U.rateLimited(key)) return again('Too many attempts. Wait a few minutes and try again.', 429, email);
   let sess;
@@ -880,7 +898,10 @@ async function authCheck(req, res) {
     return no(st.admin ? "That password isn't right." : 'Set the WebMail admin password first (open WebMail › Admin).', 401);
   }
   // A person: their mailbox address and password.
-  const email = normalizeEmail(username);
+  let found;
+  try { found = await signInAddress(username); } catch { return no('The mail server is not responding. Try again in a minute.', 503); }
+  if (found.error) return no(found.error, 401);
+  const email = found.email;
   let sess;
   try { sess = await jmap.login(email, password); } catch { return no('The mail server is not responding. Try again in a minute.', 503); }
   if (!sess) { U.noteFailure(key); U.noteFailure('app|' + ip); return no("That user name or password isn't right.", 401); }

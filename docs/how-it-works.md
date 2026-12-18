@@ -102,6 +102,11 @@ WebMail's `POST /api/auth/check`, which:
 - for anyone else, checks the password with Stalwart, refuses accounts that
   still have a one-time password, and answers with their name and address.
 
+People can type their user name (`jane`), their own address or one of their
+aliases; an alias signs in to the account it belongs to. An address on a
+domain WebMail doesn't handle (usually a typo) gets a message saying so,
+rather than "wrong password". WebMail's own sign-in page works the same way.
+
 Each app remembers a scrypt hash of a successful sign-in for 30 days, so it
 keeps working on its own when WebMail is down (see each app's
 `lib/signin.js`).
