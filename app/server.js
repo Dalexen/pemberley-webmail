@@ -953,6 +953,17 @@ store.load();
     try {
       if (await stalwart.healthy()) {
         const changes = await stalwart.ensureSetup();
+        // The extra domains too (from ALIAS_DOMAINS or the Domains page), so
+        // aliases on them work before Cloudflare is connected for them.
+        for (const d of domains.extra()) {
+          try {
+            const had = await stalwart.getDomainId(d);
+            await stalwart.ensureDomain(d);
+            if (await stalwart.ensureDkim(d, { reload: false })) changes.push(`dkim ${d}`);
+            if (!had) changes.push(`domain ${d}`);
+          } catch (e) { console.error('domain setup failed', d, e.message); }
+        }
+        if (changes.some((c) => c.startsWith('dkim '))) await stalwart.reloadSettings();
         console.log('mail server setup checked', changes.length ? 'changed: ' + changes.join(', ') : '(no changes)');
         if (changes.length) store.event('Mail server settings updated: ' + changes.join(', '));
         return;
