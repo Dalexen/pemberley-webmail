@@ -83,7 +83,7 @@ export default {
       });
     } catch (err) {
       // Network trouble: throwing makes Cloudflare tell the sender "try again later".
-      throw new Error('Pemberley is unreachable right now: ' + err);
+      throw new Error('The mail server is unreachable right now: ' + err);
     }
 
     // 200 means delivered into the mailbox: done.
@@ -96,6 +96,6 @@ export default {
       return;
     }
     // Anything else is temporary: throw so the sender retries later.
-    throw new Error(`Pemberley deferred the message (${res.status}): ${detail}`);
+    throw new Error(`The mail server deferred the message (${res.status}): ${detail}`);
   },
 };

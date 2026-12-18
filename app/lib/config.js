@@ -1,6 +1,7 @@
 'use strict';
 // ============================================================================
-// config.js — every setting Pemberley reads from its environment, in one place.
+// config.js — every setting WebMail (codename Pemberley) reads from its
+// environment, in one place.
 // Set these in compose.yaml (or your container manager). Only MAIL_DOMAIN is
 // required; everything else has a sensible default.
 // ============================================================================
@@ -30,7 +31,7 @@ const ZONE = env('CLOUDFLARE_ZONE', MAIL_DOMAIN.split('.').slice(-2).join('.')).
 
 module.exports = {
   // Name shown in the header, page titles and sign-in page.
-  APP_NAME: env('APP_NAME', 'Pemberley WebMail'),
+  APP_NAME: env('APP_NAME', 'WebMail'),
   // The mail domain (see above).
   MAIL_DOMAIN,
   // The Cloudflare zone (see above).
@@ -57,4 +58,12 @@ module.exports = {
   OTP_DAYS: Number(env('OTP_DAYS', '7')),
   // Name of the Cloudflare Worker that receives mail.
   WORKER_NAME: env('WORKER_NAME', 'pemberley-inbound'),
+  // Extra domains people can have alias addresses on, comma-separated, e.g.
+  // "hl.example.com,hl.example.org". More can be added in admin › Domains.
+  ALIAS_DOMAINS: env('ALIAS_DOMAINS').toLowerCase().split(',').map((d) => d.trim()).filter(Boolean),
+  // The most alias addresses one person may have.
+  MAX_ALIASES: Number(env('MAX_ALIASES', '20')),
+  // Let other apps on your network (NetBoot, Arcade, Podcasts, Wiki...) check
+  // WebMail sign-ins through /api/auth/check. "false" turns that off.
+  APP_SIGNIN: env('APP_SIGNIN', 'true') !== 'false',
 };

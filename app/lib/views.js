@@ -3,19 +3,21 @@
 // views.js — the HTML for every page, built as template strings.
 // Every value that came from a person or the mail server goes through esc()
 // so it can't inject HTML. Styling lives in public/classic.css (the shared
-// "Classic Live" theme) and public/style.css (Pemberley-only parts).
+// "Classic Live" theme) and public/style.css (parts only WebMail needs).
+// "Pemberley" is only this project's codename: it never appears on screen.
 // ============================================================================
 const { esc } = require('./util');     // HTML escaping
 const icons = require('./icons');      // the shared icon set and app logo
 const config = require('./config');    // APP_NAME, MAIL_DOMAIN, ZONE
 
-const BRAND = config.APP_NAME;         // e.g. "Pemberley WebMail"
+const BRAND = config.APP_NAME;         // e.g. "WebMail"
 const DOMAIN = config.MAIL_DOMAIN;     // e.g. "mail.example.com"
 const LOGO = icons.logo('pemberley');  // the glossy envelope orb
 
-// The brand shown in headers: logo + name, with "WebMail" in a smaller size.
+// The brand shown in headers: logo + name. A two-word name ("Home WebMail")
+// shows its second part in a smaller size.
 function brandHtml() {
-  // Split "Pemberley WebMail" into "Pemberley" and "WebMail" for the two sizes.
+  // Split "Home WebMail" into "Home" and "WebMail" for the two sizes.
   const [first, ...rest] = BRAND.split(' ');
   return `${LOGO}<span>${esc(first)}${rest.length ? ` <small>${esc(rest.join(' '))}</small>` : ''}</span>`;
 }
@@ -97,6 +99,7 @@ function webmailPage({ csrf, email, displayName }) {
     <a class="cl-brand" href="/">${brandHtml()}</a>
     <div class="cl-header-links">
       <span><strong>${esc(displayName || email)}</strong></span>
+      <a href="#options" id="optionsLink">Options</a>
       <a href="/change-password">Password</a>
       <form method="post" action="/logout"><input type="hidden" name="csrf" value="${esc(csrf)}"><button type="submit">Sign out</button></form>
     </div>
@@ -146,6 +149,7 @@ function adminShell(title, active, inner, csrf) {
       <div class="cl-nav-head">Manage</div>
       <div class="pm-navlist">
         ${item('users', 'People', 'user')}
+        ${item('domains', 'Domains', 'server')}
         ${item('sending', 'Sending', 'sent')}
         ${item('cloudflare', 'Receiving', 'inbox')}
         ${item('status', 'Status', 'server')}
@@ -206,7 +210,31 @@ function otpCard(otp) {
 }
 
 // The People page: add form + list with reset/remove buttons.
-function adminUsersPage({ csrf, users, meta, flashMsg, flashKind, otp, cfReady }) {
+function adminUsersPage({ csrf, users, meta, domains, flashMsg, flashKind, otp, cfReady }) {
+  const hidden = `<input type="hidden" name="csrf" value="${esc(csrf)}">`;
+  // A person's extra addresses: each with its "own inbox" switch and Remove,
+  // then a small form to add another.
+  const aliasBlock = (u, m) => {
+    const list = (m.aliases || []).map((a) => `<li>
+      <code>${esc(a.address)}</code>
+      <form method="post" action="/admin/users/${esc(u.name)}/aliases" class="pm-inline">${hidden}
+        <input type="hidden" name="action" value="inbox"><input type="hidden" name="address" value="${esc(a.address)}">
+        <input type="hidden" name="inbox" value="${a.inbox ? '' : 'on'}">
+        <button class="cl-btn cl-btn-small" type="submit" title="${a.inbox ? 'Deliver to the main Inbox instead' : 'Give this address its own inbox folder'}">${a.inbox ? 'Own inbox: on' : 'Own inbox: off'}</button></form>
+      <form method="post" action="/admin/users/${esc(u.name)}/aliases" class="pm-inline" data-confirm="Remove ${esc(a.address)}? Mail to it will bounce. Mail already received stays.">${hidden}
+        <input type="hidden" name="action" value="remove"><input type="hidden" name="address" value="${esc(a.address)}">
+        <button class="cl-btn cl-btn-small cl-btn-danger" type="submit">Remove</button></form>
+    </li>`).join('');
+    return `<details class="pm-aliases"${list ? ' open' : ''}><summary>Extra addresses (${(m.aliases || []).length})</summary>
+      ${list ? `<ul>${list}</ul>` : ''}
+      <form method="post" action="/admin/users/${esc(u.name)}/aliases" class="pm-alias-add" autocomplete="off">${hidden}
+        <input type="hidden" name="action" value="add">
+        <input name="local" class="cl-input" required pattern="[a-z0-9][a-z0-9._+\-]{0,40}" placeholder="shop" aria-label="Part before the @">
+        <span>@</span><select name="domain" class="cl-input" aria-label="Domain">${domains.map((d) => `<option>${esc(d)}</option>`).join('')}</select>
+        <label class="cl-small"><input type="checkbox" name="inbox" checked> Own inbox</label>
+        <button class="cl-btn cl-btn-small" type="submit">Add address</button>
+      </form></details>`;
+  };
   // One table row per person.
   const rows = users.map((u) => {
     const m = meta[u.name] || {};
@@ -214,8 +242,8 @@ function adminUsersPage({ csrf, users, meta, flashMsg, flashKind, otp, cfReady }
     const status = m.mustChange
       ? (u.passwordExpires && new Date(u.passwordExpires) < new Date() ? '<span class="cl-pill bad">One-time password expired</span>' : '<span class="cl-pill wait">Waiting for first sign-in</span>')
       : '<span class="cl-pill ok">Active</span>';
-    return `<tr>
-  <td>${icons.svg('user')} <strong>${esc(u.displayName)}</strong><br><span class="cl-muted">${esc(u.email)}</span></td>
+    return `<tr id="u-${esc(u.name)}">
+  <td>${icons.svg('user')} <strong>${esc(u.displayName)}</strong><br><span class="cl-muted">${esc(u.email)}</span>${aliasBlock(u, m)}</td>
   <td>${status}</td>
   <td class="nowrap">${esc(fmtDate(u.createdAt))}</td>
   <td class="num">${esc(fmtSize(u.usedBytes))}</td>
@@ -253,14 +281,16 @@ ${cfReady ? '' : '<div class="cl-note warn">Receiving mail from the internet isn
 </div>`, csrf);
 }
 
-// The DNS records table with copy buttons.
+// The DNS records table with copy buttons, one section per mail domain.
 function dnsCard(records) {
   if (!records || !records.length) return '';
+  const byDomain = [...new Set(records.map((r) => r.domain || DOMAIN))];
+  let i = 0; // a running number for each Copy button's target
   return `<div class="cl-box">
-  <h2>DNS records for @${esc(DOMAIN)}</h2>
-  <div class="cl-box-body"><p>"Connect Cloudflare" adds these for you. They only cover <code>${esc(DOMAIN)}</code>, so mail on other names in ${esc(config.ZONE)} isn't affected.</p></div>
+  <h2>DNS records</h2>
+  <div class="cl-box-body"><p>"Connect Cloudflare" adds these for you. They only cover the mail domains themselves, so mail on other names (such as ${esc(config.ZONE)} itself) isn't affected.</p></div>
   <table class="cl-table pm-dns"><thead><tr><th>Type</th><th>Name</th><th>Content</th><th></th></tr></thead><tbody>
-  ${records.map((r, i) => `<tr><td>${esc(r.type)}</td><td><code>${esc(r.fqdn)}</code></td><td><code class="pm-wrap" id="dns${i}">${esc(r.value)}</code>${r.note ? `<div class="cl-muted cl-small">${esc(r.note)}</div>` : ''}</td><td><button class="cl-btn cl-btn-small" type="button" data-copy="#dns${i}">Copy</button></td></tr>`).join('')}
+  ${byDomain.map((d) => `<tr class="pm-group"><th colspan="4">@${esc(d)}</th></tr>` + records.filter((r) => (r.domain || DOMAIN) === d).map((r) => { i += 1; return `<tr><td>${esc(r.type)}</td><td><code>${esc(r.fqdn)}</code></td><td><code class="pm-wrap" id="dns${i}">${esc(r.value)}</code>${r.note ? `<div class="cl-muted cl-small">${esc(r.note)}</div>` : ''}</td><td><button class="cl-btn cl-btn-small" type="button" data-copy="#dns${i}">Copy</button></td></tr>`; }).join('')).join('')}
   </tbody></table>
 </div>`;
 }
@@ -273,7 +303,7 @@ ${flash(flashMsg, flashKind)}
 <div class="cl-box">
   <h2>Sending service</h2>
   <div class="cl-box-body">
-  <p>Many home internet providers block mail servers from sending directly, so Pemberley sends mail for outside addresses through a sending service (for example Brevo, Mailgun or SMTP2GO). Mail between people @${esc(DOMAIN)} never leaves this server.</p>
+  <p>Many home internet providers block mail servers from sending directly, so WebMail sends mail for outside addresses through a sending service (for example Brevo, Mailgun or SMTP2GO). Mail between people on this server never leaves it. To send from an extra domain, add (verify) that domain at the sending service too.</p>
   <form method="post" action="/admin/sending" class="cl-grid" autocomplete="off">
     <input type="hidden" name="csrf" value="${esc(csrf)}">
     <label class="cl-field"><span>SMTP server:</span><input name="host" value="${esc(relay.host)}" placeholder="smtp-relay.example.com" required></label>
@@ -287,20 +317,26 @@ ${flash(flashMsg, flashKind)}
 ${dnsCard(records)}`, csrf);
 }
 
-// The Receiving page: Cloudflare token, connect button, per-address status.
-function adminCloudflarePage({ csrf, cf, hasToken, live, users, flashMsg, flashKind }) {
+// The Receiving page: Cloudflare token, connect button, per-domain and per-address status.
+function adminCloudflarePage({ csrf, cf, hasToken, live, addresses, domains, flashMsg, flashKind }) {
   // A status pill: true = good, false = bad, null = not known yet.
   const pill = (state, okText, waitText, badText) => (state === true ? `<span class="cl-pill ok">${okText}</span>`
     : state === false ? `<span class="cl-pill bad">${badText}</span>` : `<span class="cl-pill wait">${waitText}</span>`);
-  const routingOn = live.routing ? live.routing.enabled : null;          // Email Routing on the domain?
   const tokenOk = live.token === 'active' ? true : live.token ? false : null; // token status
   const tunnelUp = live.tunnel ? live.tunnel.status === 'healthy' : null; // tunnel connected?
   const steps = (cf.lastSetup && cf.lastSetup.steps) || [];              // last "Connect" results
-  // One row per person: is there a rule sending their mail to Pemberley?
-  const ruleRows = users.map((u) => {
-    const r = live.rules ? live.rules.find((x) => x.address === u.email.toLowerCase()) : null;
-    return `<tr><td>${esc(u.email)}</td><td>${live.rules ? (r ? (r.ok ? '<span class="cl-pill ok">Delivered to Pemberley</span>' : '<span class="cl-pill bad">Sent somewhere else</span>') : '<span class="cl-pill wait">No rule yet</span>') : '<span class="cl-muted">Connect first</span>'}</td></tr>`;
+  // Email Routing per domain.
+  const routing = domains.map((d) => {
+    const r = live.routing && live.routing[d];
+    return `<li><code>${esc(d)}</code> ${pill(r ? (r.noZone ? false : r.enabled) : null, 'On', 'Not checked', r && r.noZone ? 'Token can\'t see its zone' : 'Off')}</li>`;
   }).join('');
+  // One row per address: is there a rule sending its mail here?
+  const ruleRows = addresses.map((a) => {
+    const r = live.rules ? live.rules.find((x) => x.address === a) : null;
+    return `<tr><td>${esc(a)}</td><td>${live.rules ? (r ? (r.ok ? '<span class="cl-pill ok">Delivered here</span>' : '<span class="cl-pill bad">Sent somewhere else</span>') : '<span class="cl-pill wait">No rule yet</span>') : '<span class="cl-muted">Connect first</span>'}</td></tr>`;
+  }).join('');
+  // The zones the token needs: the main one plus each extra domain's parent.
+  const zones = [...new Set([config.ZONE, ...domains.filter((d) => d !== DOMAIN).map((d) => d.split('.').slice(-2).join('.'))])];
   return adminShell('Receiving', 'cloudflare', `
 <h1>Receiving</h1>
 ${flash(flashMsg, flashKind)}
@@ -308,9 +344,9 @@ ${live.error ? flash(live.error, 'warn') : ''}
 <div class="cl-box">
   <h2>How mail arrives</h2>
   <div class="cl-box-body"><ol class="pm-steps">
-    <li>Someone emails <em>name@${esc(DOMAIN)}</em>. Cloudflare Email Routing receives it.</li>
+    <li>Someone emails <em>name@${esc(DOMAIN)}</em> (or an extra address). Cloudflare Email Routing receives it.</li>
     <li>A small Cloudflare Worker (<code>${esc(config.WORKER_NAME)}</code>) signs it and passes it through a Cloudflare Tunnel to this server. Only the mail drop-off is reachable that way; webmail stays on your own network.</li>
-    <li>Pemberley checks the signature and delivers the message to the mailbox.</li>
+    <li>WebMail checks the signature and delivers the message to the mailbox.</li>
   </ol></div>
 </div>
 <div class="cl-box">
@@ -324,7 +360,7 @@ ${live.error ? flash(live.error, 'warn') : ''}
     <tr><td>Zone</td><td>DNS</td><td>Edit</td></tr>
     <tr><td>Zone</td><td>Zone</td><td>Read</td></tr>
   </tbody></table>
-  <p class="cl-small">Zone Resources: <em>Include &rsaquo; Specific zone &rsaquo; ${esc(config.ZONE)}</em>. Pemberley only changes DNS for <code>${esc(DOMAIN)}</code> and <code>${esc(config.INGEST_HOSTNAME)}</code>; it refuses anything else.</p>
+  <p class="cl-small">Zone Resources: <em>Include &rsaquo; Specific zone</em> for each of: ${zones.map((z) => `<code>${esc(z)}</code>`).join(', ')}. WebMail only changes DNS for the mail domains (${domains.map((d) => `<code>${esc(d)}</code>`).join(', ')}) and <code>${esc(config.INGEST_HOSTNAME)}</code>; it refuses anything else.</p>
   <form method="post" action="/admin/cloudflare" class="cl-grid" autocomplete="off">
     <input type="hidden" name="csrf" value="${esc(csrf)}">
     <label class="cl-field"><span>Paste the token:</span><input name="token" type="password" autocomplete="off" placeholder="${hasToken ? 'Saved. Paste a new one to replace it' : ''}" required></label>
@@ -335,16 +371,49 @@ ${live.error ? flash(live.error, 'warn') : ''}
 <div class="cl-box">
   <h2>2. Connect ${pill(cf.connected ? true : steps.length ? false : null, 'Connected', 'Not yet', 'Needs attention')}</h2>
   <div class="cl-box-body">
-  <p>Turns on Email Routing for <code>${esc(DOMAIN)}</code> (never for another name), sets up the tunnel, uploads the Worker with a new signing key, adds the DNS records and a routing rule for each person. Safe to press again at any time.</p>
+  <p>Turns on Email Routing for each mail domain (never for any other name), sets up the tunnel, uploads the Worker with a new signing key, adds the DNS records and a routing rule for each address. Safe to press again at any time.</p>
   <form method="post" action="/admin/cloudflare/connect"><input type="hidden" name="csrf" value="${esc(csrf)}"><button class="cl-btn cl-btn-primary" type="submit"${hasToken ? '' : ' disabled'}>Connect Cloudflare</button></form>
-  <p class="cl-small">Email Routing: ${pill(routingOn, 'On', 'Not checked', 'Off')} ${live.tunnel ? `&nbsp; Tunnel: ${pill(tunnelUp, 'Running', 'Starting', esc(live.tunnel.status || 'down'))}` : ''}</p>
+  <p class="cl-small">Email Routing:</p><ul class="pm-status cl-small">${routing}</ul>
+  ${live.tunnel ? `<p class="cl-small">Tunnel: ${pill(tunnelUp, 'Running', 'Starting', esc(live.tunnel.status || 'down'))}</p>` : ''}
   </div>
   ${steps.length ? `<table class="cl-table"><thead><tr><th>Step</th><th>Result</th></tr></thead><tbody>${steps.map((x) => `<tr><td>${esc(x.label)}</td><td>${x.ok ? '<span class="cl-pill ok">OK</span>' : `<span class="cl-pill ${x.optional ? 'wait' : 'bad'}">${x.optional ? 'Skipped' : 'Failed'}</span>`} <span class="cl-small cl-muted">${esc(x.detail)}</span></td></tr>`).join('')}</tbody></table><div class="cl-box-body cl-small cl-muted">Last run ${esc(new Date(cf.lastSetup.at).toLocaleString('en-US'))}</div>` : ''}
 </div>
 <div class="cl-box">
   <h2>Addresses</h2>
-  <div class="cl-box-body"><p>Each address gets its own routing rule. Pemberley adds and removes them when you add or remove people.</p></div>
-  ${users.length ? `<table class="cl-table"><thead><tr><th>Address</th><th>Cloudflare</th></tr></thead><tbody>${ruleRows}</tbody></table>` : '<div class="cl-box-body cl-muted">No people yet.</div>'}
+  <div class="cl-box-body"><p>Each address (people and their extra addresses) gets its own routing rule. WebMail adds and removes them for you.</p></div>
+  ${addresses.length ? `<table class="cl-table"><thead><tr><th>Address</th><th>Cloudflare</th></tr></thead><tbody>${ruleRows}</tbody></table>` : '<div class="cl-box-body cl-muted">No people yet.</div>'}
+</div>`, csrf);
+}
+
+// The Domains page: the main domain and the extra domains for alias addresses.
+function adminDomainsPage({ csrf, rows, cfReady, flashMsg, flashKind }) {
+  const yes = (v, okText, badText) => (v === true ? `<span class="cl-pill ok">${okText}</span>` : v === false ? `<span class="cl-pill bad">${badText}</span>` : '<span class="cl-muted">&ndash;</span>');
+  const body = rows.map((r) => `<tr>
+  <td><strong>${esc(r.domain)}</strong>${r.main ? ' <span class="cl-small cl-muted">(everyone\'s own address)</span>' : ''}${r.error ? `<div class="cl-small cl-bad">${esc(r.error)}</div>` : ''}</td>
+  <td>${yes(r.server, 'Ready', 'Missing')} ${yes(r.dkim, 'Signing key', 'No signing key')}</td>
+  <td>${cfReady ? (r.zone === '' ? '<span class="cl-pill bad">Token can\'t see its zone</span>' : `${yes(r.routing, 'Routing on', 'Routing off')} <span class="cl-small cl-muted">${esc(r.zone || '')}</span>`) : '<span class="cl-muted">Not connected</span>'}</td>
+  <td class="num">${r.addresses}</td>
+  <td class="actions">${r.main || r.fixed ? `<span class="cl-small cl-muted">${r.main ? 'Main domain' : 'From the app settings'}</span>` : `<form method="post" action="/admin/domains" data-confirm="Remove ${esc(r.domain)} from the list?"><input type="hidden" name="csrf" value="${esc(csrf)}"><input type="hidden" name="action" value="remove"><input type="hidden" name="domain" value="${esc(r.domain)}"><button class="cl-btn cl-btn-small cl-btn-danger" type="submit">Remove</button></form>`}</td>
+</tr>`).join('');
+  return adminShell('Domains', 'domains', `
+<h1>Domains</h1>
+${flash(flashMsg, flashKind)}
+<div class="cl-box">
+  <h2>Mail domains</h2>
+  <div class="cl-box-body"><p>Everyone's own address is on <code>${esc(DOMAIN)}</code>. Extra domains are for extra addresses (aliases), such as <em>shop@hl.example.com</em>, which people add on the People page or under Options in WebMail. Each can deliver to the main Inbox or to its own inbox folder.</p>
+  <p class="cl-small">Use a name that has no other mail service on it (a subdomain such as <code>hl.example.com</code> is ideal). Mail on the main name, for example iCloud mail on <code>example.com</code>, is never changed.</p></div>
+  <table class="cl-table"><thead><tr><th>Domain</th><th>Mail server</th><th>Cloudflare</th><th class="num">Addresses</th><th></th></tr></thead><tbody>${body}</tbody></table>
+</div>
+<div class="cl-box">
+  <h2>Add a domain</h2>
+  <div class="cl-box-body">
+  <form method="post" action="/admin/domains" class="cl-grid" autocomplete="off">
+    <input type="hidden" name="csrf" value="${esc(csrf)}"><input type="hidden" name="action" value="add">
+    <label class="cl-field"><span>Domain:</span><input name="domain" required placeholder="hl.example.com"></label>
+    <div class="cl-wide"><button class="cl-btn cl-btn-primary" type="submit">Add domain</button></div>
+  </form>
+  <p class="cl-small cl-muted">Then press "Connect Cloudflare" on the Receiving page. If the domain is in a different Cloudflare zone, give WebMail's API token access to that zone first.</p>
+  </div>
 </div>`, csrf);
 }
 
@@ -371,6 +440,6 @@ function messagePage(title, html) {
 }
 
 module.exports = {
-  loginPage, changePasswordPage, webmailPage, adminSetupPage, adminLoginPage, adminUsersPage,
+  loginPage, changePasswordPage, webmailPage, adminSetupPage, adminLoginPage, adminUsersPage, adminDomainsPage,
   adminSendingPage, adminCloudflarePage, adminStatusPage, messagePage, page, BRAND,
 };

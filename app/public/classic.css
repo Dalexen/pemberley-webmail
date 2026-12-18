@@ -1,6 +1,7 @@
 /* ===========================================================================
-   "Classic Live" theme — shared by Pemberley WebMail, Netherfield NetBoot,
-   Rosings Arcade and Longbourn Podcasts.
+   "Classic Live" theme — shared by the home apps: WebMail, NetBoot, Arcade,
+   Podcasts, Wiki and Network (codenames Pemberley, Netherfield, Rosings,
+   Longbourn, Lambton and Meryton).
    ---------------------------------------------------------------------------
    A late-2000s web-app look: glossy sky-blue header, gradient toolbars,
    light-blue navigation pane, table-style lists and glossy buttons.
@@ -234,7 +235,7 @@ h1 { font-size: 22px; } h2 { font-size: 16px; } h3 { font-size: 13px; font-weigh
   .cl-main { padding: 10px; }
 }
 
-/* ---- Extras shared by the sister apps (added with Netherfield NetBoot) ---- */
+/* ---- Extras shared by the sister apps (added with NetBoot) ---- */
 /* Icons from icons.js are 16×16 wherever they appear, unless a rule above sizes them. */
 .cl-icon { width: 16px; height: 16px; vertical-align: -3px; flex: none; }
 /* A small rounded label next to the brand, e.g. "Administrator". */

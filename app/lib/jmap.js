@@ -11,6 +11,7 @@ const CORE = 'urn:ietf:params:jmap:core';          // basics
 const MAIL = 'urn:ietf:params:jmap:mail';          // mailboxes and messages
 const SUBMIT = 'urn:ietf:params:jmap:submission';  // sending
 const STALWART = 'urn:stalwart:jmap';              // Stalwart extras (password change)
+const SIEVE = 'urn:ietf:params:jmap:sieve';        // mail-filing rules (RFC 9661)
 
 // A distinct error type for mail problems.
 class JmapError extends Error {}
@@ -150,10 +151,16 @@ async function emptyMailbox(sess, mailboxId) {
   return q.ids.length;
 }
 
-// The sending identity (name + address on outgoing mail), created if missing and kept in sync with the display name.
-async function identity(sess, displayName) {
+// Every sending identity (a name + address used on outgoing mail, with its signature).
+async function identities(sess) {
   const { i } = await request(sess, [['Identity/get', { accountId: sess.accountId, ids: null }, 'i']]);
-  const id = i.list.find((x) => x.email.toLowerCase() === sess.email.toLowerCase());
+  return i.list;
+}
+
+// The sending identity for `email` (the person's own address if not given),
+// created if missing and kept in sync with the display name.
+async function identity(sess, displayName, email = sess.email) {
+  const id = (await identities(sess)).find((x) => x.email.toLowerCase() === email.toLowerCase());
   if (id) {
     // Update the name if the admin changed it.
     if (displayName && id.name !== displayName) {
@@ -162,9 +169,16 @@ async function identity(sess, displayName) {
     }
     return id;
   }
-  const { c } = await request(sess, [['Identity/set', { accountId: sess.accountId, create: { n: { name: displayName || '', email: sess.email } } }, 'c']]);
+  const { c } = await request(sess, [['Identity/set', { accountId: sess.accountId, create: { n: { name: displayName || '', email } } }, 'c']]);
   check(c, 'Identity');
-  return { id: c.created.n.id, name: displayName, email: sess.email };
+  return { id: c.created.n.id, name: displayName, email, textSignature: '' };
+}
+
+// Save the plain-text signature added under messages sent from `email`.
+async function setSignature(sess, displayName, email, text) {
+  const id = await identity(sess, displayName, email);
+  const { u } = await request(sess, [['Identity/set', { accountId: sess.accountId, update: { [id.id]: { textSignature: text, htmlSignature: '' } } }, 'u']]);
+  check(u, 'Signature');
 }
 
 // Parse "Jane <jane@x.com>, bob@y.com" into [{ name, email }, ...].
@@ -181,7 +195,7 @@ function emailCreate(sess, roles, msg, ident, asDraft) {
   const email = {
     mailboxIds: { [roles.drafts]: true },           // starts life in Drafts
     keywords: { $draft: true, $seen: true },        // a draft, already "read"
-    from: [{ name: ident.name || null, email: sess.email }],
+    from: [{ name: ident.name || null, email: ident.email }],   // the chosen address (own or alias)
     to: addrList(msg.to),
     cc: addrList(msg.cc),
     bcc: addrList(msg.bcc),
@@ -202,9 +216,10 @@ function emailCreate(sess, roles, msg, ident, asDraft) {
 }
 
 // Save (or re-save) a draft; returns the new draft's id. The old copy is replaced.
+// `msg.from` picks the address (checked by the caller to be one of theirs).
 async function saveDraft(sess, msg, displayName) {
   const roles = await roleMap(sess);
-  const ident = await identity(sess, displayName);
+  const ident = await identity(sess, displayName, msg.from || sess.email);
   const { s } = await request(sess, [['Email/set', {
     accountId: sess.accountId,
     create: { d: emailCreate(sess, roles, msg, ident, true) },
@@ -217,7 +232,7 @@ async function saveDraft(sess, msg, displayName) {
 // Send a message: create it in Drafts, submit it, and on success move it to Sent.
 async function sendEmail(sess, msg, displayName) {
   const roles = await roleMap(sess);
-  const ident = await identity(sess, displayName);
+  const ident = await identity(sess, displayName, msg.from || sess.email);
   // Everyone who will receive it.
   const rcpts = [...addrList(msg.to), ...addrList(msg.cc), ...addrList(msg.bcc)];
   if (!rcpts.length) throw new JmapError('Add at least one recipient.');
@@ -262,7 +277,75 @@ async function changePassword(sess, current, next) {
   check(s, 'Password change');
 }
 
+// ---------- Separate inboxes for alias addresses ----------
+// Mail to an alias with its own inbox is filed into a folder named after the
+// alias (e.g. "shop@hl.example.com") by a Sieve mail-filing rule that runs on
+// the mail server as each message arrives, so it also works for mail apps.
+
+// Sieve quoted-string: backslashes and quotes escaped.
+const sieveStr = (v) => '"' + String(v).replace(/[\\"]/g, (c) => '\\' + c) + '"';
+
+// The rule text for a list of alias addresses that get their own folder.
+// `junkName` is the name of the person's Junk folder, so spam still goes there.
+function sieveScript(addresses, junkName) {
+  const lines = [
+    '# Made by WebMail: files mail sent to alias addresses into their own inbox.',
+    '# WebMail rewrites this whenever the addresses change.',
+    'require ["fileinto", "mailbox", "envelope"];',
+    '',
+  ];
+  if (junkName) {
+    // The spam filter marks junk with X-Spam-Status: Yes; leave it in Junk.
+    lines.push(`if header :contains "X-Spam-Status" "Yes" { fileinto :create ${sieveStr(junkName)}; stop; }`, '');
+  }
+  for (const a of addresses) {
+    // envelope "to" = the address the message was delivered to (works for mail
+    // from other people on this server); X-WebMail-Delivered-To is added by the
+    // drop-off for mail arriving from the internet.
+    lines.push(`if anyof (envelope :is "to" ${sieveStr(a)}, header :is "X-WebMail-Delivered-To" ${sieveStr(a)}) {`,
+      `  fileinto :create ${sieveStr(a)};`, '  stop;', '}');
+  }
+  return lines.join('\r\n') + '\r\n';
+}
+
+const SCRIPT_NAME = 'webmail-aliases'; // the name of our rule on the mail server
+
+// Install (or replace) the filing rule for `addresses` and make sure each
+// alias folder exists. With no addresses, our rule is turned off and removed.
+async function syncAliasInboxes(sess, addresses) {
+  const boxes = await mailboxes(sess);
+  // Create missing folders up front, so they show even before mail arrives.
+  const missing = addresses.filter((a) => !boxes.find((b) => !b.parentId && b.name.toLowerCase() === a.toLowerCase()));
+  if (missing.length) {
+    const create = {};
+    missing.forEach((a, i) => { create['m' + i] = { name: a, parentId: null }; });
+    const { m } = await request(sess, [['Mailbox/set', { accountId: sess.accountId, create }, 'm']]);
+    check(m, 'Create folder');
+  }
+  // Our existing rule, if any.
+  const { q } = await request(sess, [['SieveScript/get', { accountId: sess.accountId, ids: null }, 'q']], [CORE, SIEVE]);
+  const existing = q.list.find((x) => x.name === SCRIPT_NAME);
+  if (!addresses.length) {
+    if (existing) {
+      // An active script can't be deleted: turn it off first, then delete it.
+      const { d } = await request(sess, [['SieveScript/set', { accountId: sess.accountId, onSuccessDeactivateScript: true }, 'x'],
+        ['SieveScript/set', { accountId: sess.accountId, destroy: [existing.id] }, 'd']], [CORE, SIEVE]);
+      check(d, 'Remove filing rule');
+    }
+    return 'removed';
+  }
+  const junk = boxes.find((b) => b.role === 'junk');
+  // Upload the rule's text, then create or replace the script and make it the active one.
+  const up = await upload(sess, Buffer.from(sieveScript(addresses, junk && junk.name)), 'application/sieve');
+  const set = existing
+    ? { update: { [existing.id]: { blobId: up.blobId } }, onSuccessActivateScript: existing.id }
+    : { create: { s: { name: SCRIPT_NAME, blobId: up.blobId } }, onSuccessActivateScript: '#s' };
+  const { r } = await request(sess, [['SieveScript/set', { accountId: sess.accountId, ...set }, 'r']], [CORE, SIEVE]);
+  check(r, 'Filing rule');
+  return existing ? 'updated' : 'created';
+}
+
 module.exports = {
   JmapError, login, mailboxes, roleMap, listEmails, getEmail, setKeywords, moveTo, destroy, emptyMailbox,
-  saveDraft, sendEmail, upload, download, changePassword, identity,
+  saveDraft, sendEmail, upload, download, changePassword, identity, identities, setSignature, syncAliasInboxes, sieveScript,
 };

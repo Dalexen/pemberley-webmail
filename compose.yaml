@@ -1,5 +1,5 @@
 # =============================================================================
-# Pemberley WebMail — Docker Compose file.
+# WebMail (codename Pemberley) — Docker Compose file.
 #
 #   1. Change MAIL_DOMAIN below to your mail domain (e.g. mail.example.com).
 #   2. Run:  docker compose up -d
@@ -22,14 +22,14 @@ services:
     volumes:
       - ./data/stalwart/etc:/etc/stalwart            # mail server settings
       - ./data/stalwart/data:/var/lib/stalwart       # the mailboxes themselves
-      - ./data/secrets:/secrets                      # passwords shared with Pemberley
+      - ./data/secrets:/secrets                      # passwords shared with WebMail
       - ./app/stalwart-start.sh:/opt/pemberley/stalwart-start.sh:ro
     ports:
       - "993:993"   # IMAP over TLS, for mail apps (keep on your own network / VPN)
       - "465:465"   # SMTP submission over TLS, for sending from mail apps
 
   # ---------------------------------------------------------------------------
-  # Pemberley: webmail, admin pages and the mail drop-off for Cloudflare.
+  # WebMail (codename Pemberley): webmail, admin pages and the mail drop-off for Cloudflare.
   # ---------------------------------------------------------------------------
   pemberley:
     container_name: pemberley
@@ -41,7 +41,8 @@ services:
       MAIL_DOMAIN: mail.example.com                  # <-- CHANGE ME: your mail domain
       # CLOUDFLARE_ZONE: example.com                 # only if your zone isn't the last two labels (e.g. example.co.uk)
       # INGEST_HOSTNAME: mail-in.example.com         # public name of the drop-off (default: mail-in.<zone>)
-      # APP_NAME: Pemberley WebMail                  # name shown in the header
+      # ALIAS_DOMAINS: hl.example.org              # extra domains for aliases, comma-separated
+      # APP_NAME: WebMail                            # name shown in the header
       # OTP_DAYS: "7"                                # how long one-time passwords last
       TZ: UTC                                        # time zone for logs
     ports:

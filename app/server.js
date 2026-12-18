@@ -1,10 +1,13 @@
 'use strict';
 // ============================================================================
-// server.js — Pemberley WebMail's web server. It runs two small servers:
+// server.js — WebMail's web server (codename Pemberley). It runs two small servers:
 //   • port 8080 (WEB_PORT): webmail for people and the admin pages. Keep this
 //     on your own network (home Wi-Fi, VPN such as Tailscale); don't publish it.
 //   • port 8081 (INGEST_PORT): the mail drop-off for the Cloudflare Worker,
 //     reached only through the Cloudflare Tunnel (see lib/ingest.js).
+// It also answers /api/auth/check, which lets your other home apps (NetBoot,
+// Arcade, Podcasts, Wiki...) sign people in with their WebMail address and
+// password, and the WebMail admin password for "admin".
 // No frameworks: just Node's built-in http module.
 // ============================================================================
 const http = require('http');                  // Node's web server
@@ -18,6 +21,7 @@ const jmap = require('./lib/jmap');            // mail for signed-in people
 const cloudflare = require('./lib/cloudflare'); // Cloudflare setup
 const ingest = require('./lib/ingest');        // the drop-off handler
 const V = require('./lib/views');              // HTML pages
+const domains = require('./lib/domains');      // the main and alias mail domains
 
 const DOMAIN = config.MAIL_DOMAIN;                            // e.g. mail.example.com
 const PUBLIC = path.join(__dirname, 'public');                // folder of static files
@@ -119,6 +123,88 @@ async function userRecord(email) {
 function safeNext(next) {
   return next && next.startsWith('/') && !next.startsWith('//') ? next : '/';
 }
+// A person's alias list from the settings file: [{ address, inbox, createdAt }].
+function aliasesOf(name) {
+  return ((store.load().users[name] || {}).aliases || []).slice();
+}
+// Every address a signed-in person may send from: their own, then their aliases.
+function addressesOf(s) {
+  return [s.email, ...aliasesOf(localPart(s.email)).map((a) => a.address)];
+}
+// The alias inboxes a person should have, as a stable text ("" = none). When it
+// differs from what was last installed (filterVersion), the filing rule is redone.
+function filterKey(name) {
+  return aliasesOf(name).filter((a) => a.inbox).map((a) => a.address).sort().join(',');
+}
+// Install the alias-inbox filing rule with a person's own session if it's out of date.
+async function syncFilters(s) {
+  const name = localPart(s.email);
+  const want = filterKey(name);
+  if (want === ((store.load().users[name] || {}).filterVersion || '')) return; // up to date
+  await jmap.syncAliasInboxes(s, want ? want.split(',') : []);
+  store.update((x) => { if (x.users[name]) x.users[name].filterVersion = want; });
+}
+// Check a new alias. Returns { address } or { error }.
+async function checkNewAlias(name, local, domain) {
+  local = String(local || '').trim().toLowerCase();
+  domain = String(domain || '').trim().toLowerCase();
+  if (!/^[a-z0-9][a-z0-9._+-]{0,40}$/.test(local) || /\.\.|\.$/.test(local)) return { error: 'Use lowercase letters, numbers, dots, dashes, plus signs or underscores before the @.' };
+  if (RESERVED.has(local)) return { error: `"${local}" is reserved. Pick another.` };
+  if (!domains.all().includes(domain)) return { error: `${domain || 'That domain'} isn't one of this server's domains.` };
+  const address = `${local}@${domain}`;
+  if (aliasesOf(name).length >= config.MAX_ALIASES) return { error: `Each person can have up to ${config.MAX_ALIASES} extra addresses.` };
+  if ((await stalwart.addressesInUse()).has(address)) return { error: `${address} is already taken.` };
+  return { address };
+}
+// Add or remove one alias of `name` (on the mail server, in the settings file
+// and in Cloudflare). Returns a note about the Cloudflare part ('' if fine).
+async function changeAlias(name, { add, remove, inbox }) {
+  const u = (await stalwart.listUsers()).find((x) => x.name === name);
+  if (!u) throw new Error('That person no longer exists.');
+  const list = aliasesOf(name);
+  let next = list.map((a) => a.address);
+  if (add) next.push(add);
+  if (remove) next = next.filter((a) => a !== remove);
+  await stalwart.setAliases(u.id, next);                       // the mail server delivers them
+  store.update((x) => {
+    const meta = x.users[name] || (x.users[name] = { displayName: u.displayName, aliases: [] });
+    meta.aliases = (meta.aliases || []).filter((a) => a.address !== remove);
+    if (add) meta.aliases.push({ address: add, inbox: Boolean(inbox), createdAt: new Date().toISOString() });
+  });
+  let warn = '';
+  if (cloudflare.configured()) {                               // Cloudflare routes mail for them
+    try {
+      if (add) await cloudflare.ensureRule(add);
+      if (remove) await cloudflare.removeRule(remove);
+    } catch (e) { warn = ' The Cloudflare routing rule could not be changed: ' + e.message; }
+  }
+  return warn;
+}
+// Turn a person's separate inbox for one alias on or off (settings only; the
+// filing rule follows at their next visit, see syncFilters).
+function setAliasInbox(name, address, on) {
+  store.update((x) => {
+    const a = ((x.users[name] || {}).aliases || []).find((y) => y.address === address);
+    if (a) a.inbox = Boolean(on);
+  });
+}
+// Try to update a person's filing rule straight away, from the admin side, by
+// signing in to their mailbox as the mail server's administrator ("name%admin").
+// If the mail server doesn't allow that, it happens when they next open WebMail.
+async function syncFiltersAsAdmin(name) {
+  // The mail server may know the person by account name or by address; try both.
+  for (const login of [`${name}%admin`, `${name}@${DOMAIN}%admin`]) {
+    try {
+      const sess = await jmap.login(login, stalwart.adminPassword());
+      if (!sess) continue;
+      sess.email = `${name}@${DOMAIN}`;
+      await syncFilters(sess);
+      return true;
+    } catch (e) { console.error('admin filing-rule update failed', e.message); }
+  }
+  return false;
+}
+
 // An expiry date OTP_DAYS from now, without milliseconds (the mail server's format).
 function otpExpiry() {
   return new Date(Date.now() + config.OTP_DAYS * 864e5).toISOString().replace(/\.\d+Z$/, 'Z');
@@ -156,6 +242,8 @@ async function handleLogin(req, res) {
     userId: rec && rec.id,
     mustChange: Boolean(meta.mustChange),
   }));
+  // Alias inboxes changed since they were last here? Update their filing rule.
+  if (!meta.mustChange) syncFilters({ ...sess }).catch((e) => console.error('filing rule update failed', e.message));
   // One-time password? Go straight to "choose your password".
   return U.redirect(res, meta.mustChange ? '/change-password' : safeNext(f.next));
 }
@@ -264,8 +352,55 @@ async function api(req, res, s, pathname, q) {
   // Nothing works until a one-time password has been replaced.
   if (s.mustChange) return U.json(res, { error: 'Choose a password first.', redirect: '/change-password' }, 403);
 
-  // Folders with counts.
-  if (pathname === '/api/mailboxes') return U.json(res, { mailboxes: await jmap.mailboxes(s) });
+  // Folders with counts (first making sure alias inbox folders are set up).
+  if (pathname === '/api/mailboxes') {
+    await syncFilters(s).catch((e) => console.error('filing rule update failed', e.message));
+    return U.json(res, { mailboxes: await jmap.mailboxes(s) });
+  }
+
+  // Who's signed in, their addresses (with signatures) and the domains for new aliases.
+  if (pathname === '/api/me' && req.method === 'GET') {
+    const ids = await jmap.identities(s).catch(() => []);
+    const sig = (addr) => ((ids.find((i) => i.email.toLowerCase() === addr) || {}).textSignature || '');
+    const name = localPart(s.email);
+    return U.json(res, {
+      email: s.email, displayName: s.displayName,
+      addresses: [{ address: s.email, main: true, inbox: false, signature: sig(s.email) },
+        ...aliasesOf(name).map((a) => ({ address: a.address, main: false, inbox: a.inbox, signature: sig(a.address) }))],
+      domains: domains.all(), maxAliases: config.MAX_ALIASES,
+    });
+  }
+
+  // Save the signature for one of their addresses.
+  if (pathname === '/api/signature' && req.method === 'POST') {
+    const b = await U.readJson(req, 64 * 1024);
+    const address = String(b.address || '').toLowerCase();
+    if (!addressesOf(s).includes(address)) return U.json(res, { error: "That isn't one of your addresses." }, 400);
+    const text = String(b.text || '').replace(/\r\n?/g, '\n').slice(0, 4000);
+    await jmap.setSignature(s, s.displayName, address, text);
+    return U.json(res, { ok: true });
+  }
+
+  // Add or remove one of their own alias addresses, or switch its separate inbox.
+  if (pathname === '/api/aliases' && req.method === 'POST') {
+    const b = await U.readJson(req, 16 * 1024);
+    const name = localPart(s.email);
+    const mine = aliasesOf(name).map((a) => a.address);
+    let warn = '';
+    if (b.action === 'add') {
+      const c = await checkNewAlias(name, b.local, b.domain);
+      if (c.error) return U.json(res, { error: c.error }, 400);
+      warn = await changeAlias(name, { add: c.address, inbox: b.inbox });
+      store.event(`${s.email} added the address ${c.address}`);
+    } else if (b.action === 'remove' && mine.includes(String(b.address))) {
+      warn = await changeAlias(name, { remove: String(b.address) });
+      store.event(`${s.email} removed the address ${b.address}`);
+    } else if (b.action === 'inbox' && mine.includes(String(b.address))) {
+      setAliasInbox(name, String(b.address), b.inbox);
+    } else return U.json(res, { error: 'Unknown change' }, 400);
+    await syncFilters(s);
+    return U.json(res, { ok: true, warning: warn.trim() || null });
+  }
 
   // A page of the message list.
   if (pathname === '/api/messages') {
@@ -342,14 +477,20 @@ async function api(req, res, s, pathname, q) {
     return U.json(res, { deleted: await jmap.emptyMailbox(s, b.mailboxId) });
   }
 
-  // Send a message.
+  // Send a message (from their own address or one of their aliases).
   if (pathname === '/api/send' && req.method === 'POST') {
-    await jmap.sendEmail(s, await U.readJson(req), s.displayName);
+    const msg = await U.readJson(req);
+    msg.from = String(msg.from || s.email).toLowerCase();
+    if (!addressesOf(s).includes(msg.from)) return U.json(res, { error: "You can only send from your own addresses." }, 400);
+    await jmap.sendEmail(s, msg, s.displayName);
     return U.json(res, { ok: true });
   }
   // Save a draft.
   if (pathname === '/api/draft' && req.method === 'POST') {
-    return U.json(res, { id: await jmap.saveDraft(s, await U.readJson(req), s.displayName) });
+    const msg = await U.readJson(req);
+    msg.from = String(msg.from || s.email).toLowerCase();
+    if (!addressesOf(s).includes(msg.from)) msg.from = s.email;
+    return U.json(res, { id: await jmap.saveDraft(s, msg, s.displayName) });
   }
   // Upload an attachment (raw file in the body, name in a header).
   if (pathname === '/api/upload' && req.method === 'POST') {
@@ -383,16 +524,24 @@ const RELAY_SPF = {
 async function dnsRecords(st) {
   const out = [];
   const include = RELAY_SPF[(st.settings.relay.host || '').toLowerCase()];
-  // SPF: which servers may send for the domain (Cloudflare forwarding + the sending service).
-  out.push({ type: 'TXT', kind: 'SPF', fqdn: DOMAIN, value: `v=spf1 include:_spf.mx.cloudflare.net${include ? ' include:' + include : ''} ~all`,
-    note: 'SPF. Cloudflare adds one when Email Routing is turned on; Pemberley updates that one rather than adding a second.' });
-  // DKIM: the public half of the signing key the mail server uses.
-  try {
-    const pub = await stalwart.dkimPublicKey();
-    if (pub) out.push({ type: 'TXT', kind: 'DKIM', fqdn: `${stalwart.DKIM_SELECTOR}._domainkey.${DOMAIN}`, value: `v=DKIM1; k=rsa; p=${pub}`, note: 'DKIM. Proves mail from this server is really yours.' });
-  } catch (e) { console.error('dkim lookup failed', e.message); }
-  // DMARC: what receivers should do with mail that fails SPF and DKIM. Starts as "report only".
-  out.push({ type: 'TXT', kind: 'DMARC', fqdn: `_dmarc.${DOMAIN}`, value: 'v=DMARC1; p=none; adkim=r; aspf=r', note: 'DMARC. Starts in watch-only mode; once sending works you can change p=none to p=quarantine.' });
+  for (const d of domains.all()) {
+    // SPF: which servers may send for the domain (Cloudflare forwarding + the sending service).
+    out.push({ domain: d, type: 'TXT', kind: 'SPF', fqdn: d, value: `v=spf1 include:_spf.mx.cloudflare.net${include ? ' include:' + include : ''} ~all`,
+      note: 'SPF. Cloudflare adds one when Email Routing is turned on; WebMail updates that one rather than adding a second.' });
+    // DKIM: the public half of the signing key the mail server uses for this domain.
+    try {
+      const pub = await stalwart.dkimPublicKey(d);
+      if (pub) out.push({ domain: d, type: 'TXT', kind: 'DKIM', fqdn: `${stalwart.DKIM_SELECTOR}._domainkey.${d}`, value: `v=DKIM1; k=rsa; p=${pub}`, note: 'DKIM. Proves mail from this server is really yours.' });
+    } catch (e) { console.error('dkim lookup failed', d, e.message); }
+    // DMARC: what receivers should do with mail that fails SPF and DKIM. Starts as "report only".
+    out.push({ domain: d, type: 'TXT', kind: 'DMARC', fqdn: `_dmarc.${d}`, value: 'v=DMARC1; p=none; adkim=r; aspf=r', note: 'DMARC. Starts in watch-only mode; once sending works you can change p=none to p=quarantine.' });
+  }
+  return out;
+}
+// Every address that should receive mail: each person's own and their aliases.
+async function allAddresses() {
+  const out = [];
+  for (const u of await stalwart.listUsers()) out.push(u.email.toLowerCase(), ...u.aliases);
   return out;
 }
 
@@ -460,7 +609,7 @@ async function admin(req, res, pathname) {
     let err = null;
     try { users = await stalwart.listUsers(); } catch (e) { err = 'Could not reach the mail server: ' + e.message; }
     return U.html(res, V.adminUsersPage({
-      csrf, users, meta: st.users, flashMsg: err || fl.msg, flashKind: err ? 'error' : fl.kind, otp: fl.otp, cfReady: cloudflare.configured(),
+      csrf, users, meta: st.users, domains: domains.all(), flashMsg: err || fl.msg, flashKind: err ? 'error' : fl.kind, otp: fl.otp, cfReady: cloudflare.configured(),
     }));
   }
 
@@ -472,6 +621,7 @@ async function admin(req, res, pathname) {
     if (!/^[a-z0-9][a-z0-9._-]{0,40}$/.test(username)) return fail('Use lowercase letters, numbers, dots, dashes or underscores for the address.');
     if (RESERVED.has(username)) return fail(`"${username}" is reserved. Pick another address.`);
     if (!displayName) return fail("Enter the person's name.");
+    if ((await stalwart.addressesInUse().catch(() => new Set())).has(`${username}@${DOMAIN}`)) return fail(`${username}@${DOMAIN} is already someone's extra address.`);
     const otp = form.mode !== 'set';  // one-time password (default) or set now
     let password = form.password || '';
     let expires = null;
@@ -488,7 +638,7 @@ async function admin(req, res, pathname) {
       return fail('Could not add that person: ' + e.message);
     }
     const email = `${username}@${DOMAIN}`;
-    store.update((x) => { x.users[username] = { displayName, mustChange: otp, otpExpires: expires, createdAt: new Date().toISOString() }; });
+    store.update((x) => { x.users[username] = { displayName, mustChange: otp, otpExpires: expires, createdAt: new Date().toISOString(), aliases: [] }; });
     store.event(`Added ${email}${otp ? ' with a one-time password' : ''}`);
     let note = `${displayName} (${email}) was added.`;
     let kind = 'ok';
@@ -521,12 +671,91 @@ async function admin(req, res, pathname) {
       let note = `${u.email} was removed.`;
       let kind = 'ok';
       if (cloudflare.configured()) {
-        try { await cloudflare.removeRule(u.email); } catch (e) { note += ' The Cloudflare rule could not be removed: ' + e.message; kind = 'warn'; }
+        // Their own address and every alias stop being routed here.
+        for (const a of [u.email, ...u.aliases]) {
+          try { await cloudflare.removeRule(a); } catch (e) { note += ` The Cloudflare rule for ${a} could not be removed: ${e.message}`; kind = 'warn'; }
+        }
       }
       store.event(`Removed ${u.email}`);
       s.flash = { msg: note, kind };
     }
     return U.redirect(res, '/admin/users');
+  }
+
+  // A person's extra addresses: add, remove, or switch a separate inbox on/off.
+  const am = pathname.match(/^\/admin\/users\/([a-z0-9._-]+)\/aliases$/);
+  if (am && req.method === 'POST') {
+    const name = am[1];
+    const back = (msg, kind) => { s.flash = { msg, kind }; return U.redirect(res, '/admin/users#u-' + encodeURIComponent(name)); };
+    const mine = aliasesOf(name).map((a) => a.address);
+    try {
+      let msg;
+      if (form.action === 'add') {
+        const c = await checkNewAlias(name, form.local, form.domain);
+        if (c.error) return back(c.error, 'error');
+        const warn = await changeAlias(name, { add: c.address, inbox: form.inbox === 'on' });
+        store.event(`Added the address ${c.address} for ${name}`);
+        msg = `${c.address} now delivers to ${name}.` + warn;
+      } else if (form.action === 'remove' && mine.includes(form.address)) {
+        const warn = await changeAlias(name, { remove: form.address });
+        store.event(`Removed the address ${form.address} from ${name}`);
+        msg = `${form.address} was removed.` + warn;
+      } else if (form.action === 'inbox' && mine.includes(form.address)) {
+        setAliasInbox(name, form.address, form.inbox === 'on');
+        msg = `Mail to ${form.address} now goes to ${form.inbox === 'on' ? 'its own inbox' : 'the main Inbox'}.`;
+      } else return back('Unknown change.', 'error');
+      // Apply the filing rule now if possible; otherwise at their next visit.
+      if (filterKey(name) !== ((store.load().users[name] || {}).filterVersion || '') && !(await syncFiltersAsAdmin(name))) {
+        msg += ' Separate inboxes update the next time they open WebMail.';
+      }
+      return back(msg, /could not/.test(msg) ? 'warn' : 'ok');
+    } catch (e) { return back('Could not change that: ' + e.message, 'error'); }
+  }
+
+  // The Domains page: the main domain plus extra domains for aliases.
+  if (pathname === '/admin/domains') {
+    if (req.method === 'POST') {
+      const d = String(form.domain || '').trim().toLowerCase().replace(/\.$/, '');
+      const back = (msg, kind) => { s.flash = { msg, kind }; return U.redirect(res, '/admin/domains'); };
+      if (form.action === 'add') {
+        if (!domains.valid(d)) return back('Enter a domain such as hl.example.com.', 'error');
+        if (domains.all().includes(d)) return back(`${d} is already on the list.`, 'error');
+        try {
+          await stalwart.ensureDomain(d);           // the mail server accepts mail for it
+          await stalwart.ensureDkim(d);             // and signs mail from it
+        } catch (e) { return back('The mail server could not add it: ' + e.message, 'error'); }
+        store.update((x) => { x.settings.domains = [...new Set([...x.settings.domains, d])].sort(); });
+        store.event(`Added the domain ${d}`);
+        return back(`${d} was added. Press "Connect Cloudflare" on the Receiving page to set up its mail records.`, 'ok');
+      }
+      if (form.action === 'remove') {
+        if (config.ALIAS_DOMAINS.includes(d)) return back(`${d} comes from the app's settings (ALIAS_DOMAINS); change it there.`, 'error');
+        const inUse = (await allAddresses()).filter((a) => domains.of(a) === d);
+        if (inUse.length) return back(`Remove the addresses on ${d} first: ${inUse.join(', ')}.`, 'error');
+        store.update((x) => { x.settings.domains = x.settings.domains.filter((y) => y !== d); });
+        store.event(`Removed the domain ${d}`);
+        return back(`${d} was removed from the list.`, 'ok');
+      }
+      return back('Unknown change.', 'error');
+    }
+    const fl = takeFlash(s);
+    // How each domain looks right now (each part separately, so one failure doesn't hide the rest).
+    const rows = [];
+    const live = cloudflare.configured();
+    for (const d of domains.all()) {
+      const row = { domain: d, main: d === DOMAIN, fixed: config.ALIAS_DOMAINS.includes(d), server: false, dkim: false, zone: null, routing: null, error: null };
+      try { row.server = Boolean(await stalwart.getDomainId(d)); row.dkim = Boolean(await stalwart.dkimPublicKey(d)); } catch (e) { row.error = e.message; }
+      if (live) {
+        try {
+          const z = await cloudflare.zoneFor(d);
+          row.zone = z ? z.name : '';
+          if (z) row.routing = (await cloudflare.routingStatus(d)).enabled;
+        } catch (e) { row.error = e.message; }
+      }
+      row.addresses = (await allAddresses().catch(() => [])).filter((a) => domains.of(a) === d).length;
+      rows.push(row);
+    }
+    return U.html(res, V.adminDomainsPage({ csrf, rows, cfReady: live, flashMsg: fl.msg, flashKind: fl.kind }));
   }
 
   // The Sending page.
@@ -555,9 +784,11 @@ async function admin(req, res, pathname) {
 
   // "Connect Cloudflare" button.
   if (pathname === '/admin/cloudflare/connect' && req.method === 'POST') {
-    let users = [];
-    try { users = await stalwart.listUsers(); } catch { /* reported on the page */ }
-    const steps = await cloudflare.connect({ workerCode: WORKER_CODE, records: await dnsRecords(store.load()), users });
+    // The mail server must know every domain (and have its signing key) before its records are made.
+    for (const d of domains.all()) { try { await stalwart.ensureDomain(d); await stalwart.ensureDkim(d); } catch (e) { console.error('domain setup failed', d, e.message); } }
+    let addresses = [];
+    try { addresses = await allAddresses(); } catch { /* reported on the page */ }
+    const steps = await cloudflare.connect({ workerCode: WORKER_CODE, records: await dnsRecords(store.load()), addresses });
     const failed = steps.filter((x) => !x.ok && !x.optional);
     store.event(`Cloudflare setup ran: ${failed.length ? failed.length + ' step(s) need attention' : 'all good'}`);
     s.flash = failed.length ? { msg: 'Some steps need attention. See below.', kind: 'warn' } : { msg: 'Cloudflare is connected.', kind: 'ok' };
@@ -581,17 +812,22 @@ async function admin(req, res, pathname) {
     if (store.hasSecret('cloudflare-token')) {
       try { live.token = await cloudflare.verifyToken(); } catch (e) { live.error = e.message; }
       if (live.token === 'active' && cf.zoneId) {
-        try { live.routing = await cloudflare.routingStatus(); } catch (e) { live.error = e.message; }
+        try {
+          live.routing = {};
+          for (const d of domains.all()) live.routing[d] = await cloudflare.routingStatus(d);
+        } catch (e) { live.error = e.message; }
         try { live.tunnel = await cloudflare.tunnelStatus(); } catch (e) { live.error = e.message; }
         try {
-          live.rules = (await cloudflare.listRules()).map((r) => ({
+          live.rules = (await cloudflare.listAllRules()).map((r) => ({
             address: cloudflare.ruleAddress(r),
             ok: r.enabled && r.actions && r.actions[0] && r.actions[0].type === 'worker' && r.actions[0].value[0] === config.WORKER_NAME,
           })).filter((r) => r.address);
         } catch (e) { live.error = e.message; }
       }
     }
-    return U.html(res, V.adminCloudflarePage({ csrf, cf, hasToken: store.hasSecret('cloudflare-token'), live, users, flashMsg: fl.msg, flashKind: fl.kind }));
+    let addresses = [];
+    try { addresses = await allAddresses(); } catch { /* shown on Status */ }
+    return U.html(res, V.adminCloudflarePage({ csrf, cf, hasToken: store.hasSecret('cloudflare-token'), live, users, addresses, domains: domains.all(), flashMsg: fl.msg, flashKind: fl.kind }));
   }
 
   // The Status page.
@@ -613,6 +849,55 @@ async function admin(req, res, pathname) {
 }
 
 // ---------------------------------------------------------------------------
+// Sign-in check for your other home apps (POST /api/auth/check).
+// The app sends { username, password } as JSON, from its server (never from a
+// browser). The answer says whether they're right and who it is:
+//   { ok: true, admin: true,  user: { username: 'admin', displayName: 'Administrator' } }
+//   { ok: true, admin: false, user: { username: 'jane', email, displayName } }
+//   { ok: false, error: '...' }
+// "admin" (or "administrator") checks the WebMail admin password, so all your
+// apps share one admin password. Anyone else signs in with their mailbox
+// address (or just the part before the @) and password. Only addresses on
+// your own network may ask, and wrong passwords are rate-limited like the
+// sign-in page.
+// ---------------------------------------------------------------------------
+async function authCheck(req, res) {
+  const ip = U.clientIp(req);
+  const no = (error, status) => U.json(res, { ok: false, error }, status);
+  if (!config.APP_SIGNIN) return no('Signing in to other apps with WebMail is turned off.', 403);
+  if (!isPrivateIp(ip)) return no('Only apps on your own network can check sign-ins.', 403);
+  const b = await U.readJson(req, 8 * 1024);
+  const username = String(b.username || '').trim().toLowerCase();
+  const password = String(b.password || '');
+  if (!username || !password) return no('Enter your user name and password.', 400);
+  const key = 'app|' + ip + '|' + username;
+  if (U.rateLimited(key) || U.rateLimited('app|' + ip, 30)) return no('Too many attempts. Wait a few minutes and try again.', 429);
+  const st = store.load();
+  // The administrator: the WebMail admin password.
+  if (username === 'admin' || username === 'administrator') {
+    if (st.admin && U.scryptVerify(password, st.admin)) return U.json(res, { ok: true, admin: true, user: { username: 'admin', email: '', displayName: 'Administrator' } });
+    U.noteFailure(key); U.noteFailure('app|' + ip);
+    return no(st.admin ? "That password isn't right." : 'Set the WebMail admin password first (open WebMail › Admin).', 401);
+  }
+  // A person: their mailbox address and password.
+  const email = normalizeEmail(username);
+  let sess;
+  try { sess = await jmap.login(email, password); } catch { return no('The mail server is not responding. Try again in a minute.', 503); }
+  if (!sess) { U.noteFailure(key); U.noteFailure('app|' + ip); return no("That user name or password isn't right.", 401); }
+  const meta = st.users[localPart(email)] || {};
+  if (meta.mustChange) return no('Sign in to WebMail first and choose your own password.', 403);
+  const rec = await userRecord(email).catch(() => null);
+  return U.json(res, { ok: true, admin: false, user: { username: localPart(email), email, displayName: (rec && rec.displayName) || meta.displayName || localPart(email) } });
+}
+// Addresses on your own network: home (10.x, 172.16–31.x, 192.168.x), this
+// machine, Tailscale (100.64–127.x) and the IPv6 equivalents.
+function isPrivateIp(ip) {
+  ip = String(ip).replace(/^::ffff:/, '');
+  return /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/.test(ip)
+    || ip === '::1' || /^f[cd][0-9a-f]{2}:/i.test(ip) || /^fe80:/i.test(ip);
+}
+
+// ---------------------------------------------------------------------------
 // The main web server (port 8080).
 // ---------------------------------------------------------------------------
 const main = http.createServer(async (req, res) => {
@@ -628,6 +913,7 @@ const main = http.createServer(async (req, res) => {
       return U.redirect(res, '/login');
     }
     if (p === '/change-password') return await handleChangePassword(req, res);
+    if (p === '/api/auth/check' && req.method === 'POST') return await authCheck(req, res);
     if (p === '/admin' || p.startsWith('/admin/')) return await admin(req, res, p);
 
     const s = getSession(req, 'user');

@@ -1,7 +1,7 @@
 'use strict';
 // ============================================================================
 // stalwart.js — administrator access to the Stalwart mail server (v1.x).
-// Pemberley never stores mail itself; it asks Stalwart to create accounts,
+// WebMail never stores mail itself; it asks Stalwart to create accounts,
 // change passwords, set up the sending service and so on, using Stalwart's
 // JMAP management API ("x:" objects) with the admin password from /secrets.
 // ============================================================================
@@ -15,12 +15,15 @@ const USING = ['urn:ietf:params:jmap:core', 'urn:stalwart:jmap'];
 // DKIM "selector": the name of our signing key in DNS (pemberley._domainkey.<domain>).
 const DKIM_SELECTOR = 'pemberley';
 
+// The mail server's admin password. stalwart-start.sh generated it the first
+// time the mail server started; it only ever lives in /secrets and in memory.
+function adminPassword() {
+  return fs.readFileSync(path.join(config.SECRETS_DIR, 'stalwart-admin'), 'utf8').trim();
+}
 // Build the HTTP Basic login header for the mail server's admin account.
 function adminAuth() {
-  // stalwart-start.sh generated this password the first time the mail server started.
-  const pw = fs.readFileSync(path.join(config.SECRETS_DIR, 'stalwart-admin'), 'utf8').trim();
   // Basic auth = "Basic " + base64("user:password").
-  return 'Basic ' + Buffer.from('admin:' + pw).toString('base64');
+  return 'Basic ' + Buffer.from('admin:' + adminPassword()).toString('base64');
 }
 
 // A distinct error type so callers can tell mail-server problems apart.
@@ -68,17 +71,40 @@ async function healthy() {
   try { return (await fetch(config.STALWART_URL + '/healthz/live')).ok; } catch { return false; }
 }
 
-// The mail server's internal id for our domain (looked up once, then remembered).
-let domainId = null;
-async function getDomainId() {
-  if (domainId) return domainId; // already known
+// Every domain the mail server knows, as name → internal id (looked up, then remembered).
+let domainIds = null;
+async function domainMap(fresh = false) {
+  if (domainIds && !fresh) return domainIds; // already known
   // List all domains with just their names.
   const res = await one('x:Domain/get', { ids: null, properties: ['name'] });
-  // Find ours.
-  const d = res.list.find((x) => x.name === config.MAIL_DOMAIN);
-  if (!d) return null; // not created yet: ensureSetup() creates it
-  domainId = d.id;
-  return domainId;
+  domainIds = new Map(res.list.map((d) => [d.name.toLowerCase(), d.id]));
+  return domainIds;
+}
+// The internal id of one domain (the main mail domain if none is given), or null.
+async function getDomainId(name = config.MAIL_DOMAIN) {
+  const map = await domainMap();
+  return map.get(name.toLowerCase()) || (await domainMap(true)).get(name.toLowerCase()) || null;
+}
+// Make sure the mail server accepts mail for `name`; returns its id.
+async function ensureDomain(name) {
+  const existing = await getDomainId(name);
+  if (existing) return existing;
+  await one('x:Domain/set', { create: { d: { name: name.toLowerCase() } } });
+  domainIds = null;                         // forget the cached list
+  return getDomainId(name);
+}
+
+// A list property as the mail server sends it. Lists can arrive as a JSON
+// array or as an object keyed "0", "1", ...; this always gives an array.
+function asList(v) {
+  if (!v) return [];
+  return Array.isArray(v) ? v : Object.keys(v).sort((a, b) => a - b).map((k) => v[k]);
+}
+// An array as the mail server wants a list written: an object keyed by position.
+function toListObject(arr) {
+  const out = {};
+  arr.forEach((item, i) => { out[i] = item; });
+  return out;
 }
 
 // Every mail account (except groups and the built-in admin), in a friendly shape.
@@ -86,13 +112,15 @@ async function listUsers() {
   // Ask only for the properties we show.
   const res = await one('x:Account/get', {
     ids: null,
-    properties: ['name', 'emailAddress', 'description', 'credentials', 'roles', 'createdAt', 'usedDiskQuota'],
+    properties: ['name', 'emailAddress', 'description', 'credentials', 'roles', 'createdAt', 'usedDiskQuota', 'aliases'],
   });
+  // Domain ids → names, to turn aliases into full addresses.
+  const names = new Map([...(await domainMap())].map(([n, id]) => [id, n]));
   return res.list
     .filter((a) => a['@type'] !== 'Group' && a.name !== 'admin') // people only
     .map((a) => {
       // The account's password credential (accounts may also have app passwords).
-      const cred = Object.values(a.credentials || {}).find((c) => c['@type'] === 'Password');
+      const cred = asList(a.credentials).find((c) => c['@type'] === 'Password');
       return {
         id: a.id,                                  // mail server id, used for changes
         name: a.name,                              // the part before the @
@@ -101,9 +129,32 @@ async function listUsers() {
         createdAt: a.createdAt,                    // when the account was made
         usedBytes: a.usedDiskQuota || 0,           // mailbox size
         passwordExpires: cred ? cred.expiresAt : null, // set while a one-time password is pending
+        // Extra addresses that deliver to this account, e.g. ["shop@hl.example.com"].
+        aliases: asList(a.aliases).filter((x) => x.enable !== false && names.has(x.domainId))
+          .map((x) => `${x.name}@${names.get(x.domainId)}`.toLowerCase()),
       };
     })
     .sort((x, y) => x.name.localeCompare(y.name)); // alphabetical
+}
+
+// Every address in use on this server (main addresses and aliases), lower case.
+async function addressesInUse() {
+  const set = new Set();
+  for (const u of await listUsers()) { set.add(u.email.toLowerCase()); for (const a of u.aliases) set.add(a); }
+  return set;
+}
+
+// Replace an account's alias list with `addresses` (full addresses on domains
+// the mail server already handles).
+async function setAliases(id, addresses) {
+  const list = [];
+  for (const addr of addresses) {
+    const [name, domain] = addr.toLowerCase().split('@');
+    const domainId = await getDomainId(domain);
+    if (!domainId) throw new StalwartError(`The mail server doesn't handle ${domain} yet.`);
+    list.push({ name, domainId, enable: true });
+  }
+  await one('x:Account/set', { update: { [id]: { aliases: toListObject(list) } } });
 }
 
 // The credential object Stalwart expects: one Password, optionally expiring.
@@ -160,7 +211,7 @@ async function configureRelay({ host, port, username }) {
   };
   // Update the existing route, or create it.
   if (existing) await one('x:MtaRoute/set', { update: { [existing.id]: route } });
-  else await one('x:MtaRoute/set', { create: { r: { '@type': 'Relay', name: 'smarthost', description: 'Pemberley sending service', ...route } } });
+  else await one('x:MtaRoute/set', { create: { r: { '@type': 'Relay', name: 'smarthost', description: 'WebMail sending service', ...route } } });
   // Local recipients stay local; everyone else goes through the smarthost.
   await one('x:MtaOutboundStrategy/set', {
     update: { singleton: { route: { match: { 0: { if: 'is_local_domain(rcpt_domain)', then: "'local'" } }, else: "'smarthost'" } } },
@@ -177,8 +228,8 @@ async function reloadSettings() {
 // One-time setup, safe to run on every start. Returns a list of what changed.
 //  • creates the mail domain if it doesn't exist yet;
 //  • opens an internal SMTP port (not published outside the containers) where
-//    Pemberley hands over mail that arrived through Cloudflare;
-//  • makes that port accept mail without a login (only Pemberley can reach it)
+//    WebMail hands over mail that arrived through Cloudflare;
+//  • makes that port accept mail without a login (only WebMail can reach it)
 //    and checks DMARC on it, while skipping SPF/reverse-DNS checks that can't
 //    work for a connection coming from inside the server;
 //  • generates a DKIM signing key so outgoing mail can be proven genuine.
@@ -188,9 +239,7 @@ async function ensureSetup() {
 
   // 1. The domain.
   if (!(await getDomainId())) {
-    await one('x:Domain/set', { create: { d: { name: config.MAIL_DOMAIN } } });
-    domainId = null;                        // forget the cached "missing" answer
-    await getDomainId();                    // look the new id up
+    await ensureDomain(config.MAIL_DOMAIN);
     changes.push('domain');
   }
 
@@ -220,30 +269,37 @@ async function ensureSetup() {
     changes.push('dmarc');
   }
 
-  // 5. A DKIM key for our domain (RSA 2048). The private key goes straight to
-  //    the mail server; only the public half is ever shown (as a DNS record).
-  const did = await getDomainId();
-  const sigs = await one('x:DkimSignature/get', { ids: null, properties: ['domainId', 'selector'] });
-  if (!sigs.list.find((s) => s.domainId === did)) {
-    const { privateKey } = crypto.generateKeyPairSync('rsa', {
-      modulusLength: 2048,
-      privateKeyEncoding: { type: 'pkcs1', format: 'pem' },
-      publicKeyEncoding: { type: 'spki', format: 'pem' },
-    });
-    await one('x:DkimSignature/set', {
-      create: { k: { '@type': 'Dkim1RsaSha256', domainId: did, selector: DKIM_SELECTOR, privateKey: { '@type': 'Text', secret: privateKey } } },
-    });
-    changes.push('dkim');
-  }
+  // 5. A DKIM key for our domain (see ensureDkim).
+  if (await ensureDkim(config.MAIL_DOMAIN, { reload: false })) changes.push('dkim');
 
   // Apply everything at once if anything changed.
   if (changes.length) await reloadSettings();
   return changes;
 }
 
-// The DKIM public key (base64), for the DNS record. null if not generated yet.
-async function dkimPublicKey() {
-  const did = await getDomainId();
+// A DKIM signing key (RSA 2048) for `domain`, made if it doesn't have one.
+// The private key goes straight to the mail server; only the public half is
+// ever shown (as a DNS record). Returns true if a key was made.
+async function ensureDkim(domain, { reload = true } = {}) {
+  const did = await getDomainId(domain);
+  if (!did) return false;
+  const sigs = await one('x:DkimSignature/get', { ids: null, properties: ['domainId', 'selector'] });
+  if (sigs.list.find((x) => x.domainId === did)) return false; // already has one
+  const { privateKey } = crypto.generateKeyPairSync('rsa', {
+    modulusLength: 2048,
+    privateKeyEncoding: { type: 'pkcs1', format: 'pem' },
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+  });
+  await one('x:DkimSignature/set', {
+    create: { k: { '@type': 'Dkim1RsaSha256', domainId: did, selector: DKIM_SELECTOR, privateKey: { '@type': 'Text', secret: privateKey } } },
+  });
+  if (reload) await reloadSettings();
+  return true;
+}
+
+// The DKIM public key (base64) of `domain`, for its DNS record. null if none yet.
+async function dkimPublicKey(domain = config.MAIL_DOMAIN) {
+  const did = await getDomainId(domain);
   const res = await one('x:DkimSignature/get', { ids: null, properties: ['domainId', 'selector', 'publicKey'] });
   const k = res.list.find((x) => x.domainId === did && x.selector === DKIM_SELECTOR);
   return k ? k.publicKey : null;
@@ -260,6 +316,6 @@ async function queueSummary() {
 }
 
 module.exports = {
-  StalwartError, call, healthy, getDomainId, listUsers, createUser, setPassword, clearPasswordExpiry,
-  deleteUser, configureRelay, reloadSettings, ensureSetup, dkimPublicKey, queueSummary, DKIM_SELECTOR,
+  StalwartError, call, healthy, adminPassword, getDomainId, ensureDomain, listUsers, addressesInUse, setAliases, createUser, setPassword,
+  clearPasswordExpiry, deleteUser, configureRelay, reloadSettings, ensureSetup, ensureDkim, dkimPublicKey, queueSummary, DKIM_SELECTOR,
 };

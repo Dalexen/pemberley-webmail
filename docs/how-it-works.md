@@ -1,4 +1,4 @@
-# How Pemberley works
+# How WebMail works (codename Pemberley)
 
 ## The three containers
 
@@ -22,12 +22,14 @@
    it to the `pemberley` container on port 8081. The tunnel only routes the
    path `/ingest`; anything else gets a 404 at Cloudflare.
 5. `app/lib/ingest.js` checks the signature against the public key saved during
-   setup, refuses old or replayed requests and addresses outside your domain,
-   then `app/lib/smtp.js` hands the message to Stalwart's internal port 2525.
+   setup, refuses old or replayed requests and addresses outside your domains,
+   adds an `X-WebMail-Delivered-To` header naming the address it was sent to
+   (removing any such header the sender added), then `app/lib/smtp.js` hands
+   the message to Stalwart's internal port 2525.
 6. Stalwart checks DKIM and DMARC, runs its spam filter, and files the message
    in Inbox or Junk.
 
-If Pemberley answers 550 (no such mailbox), the Worker rejects the message and
+If WebMail answers 550 (no such mailbox), the Worker rejects the message and
 the sender gets a bounce. Any other failure makes Cloudflare try again later.
 
 ## Sending
@@ -36,14 +38,73 @@ Webmail creates the message in Drafts and submits it through JMAP. Stalwart
 delivers local recipients directly; everything else goes to the sending
 service you configured ("smarthost"), signed with your DKIM key.
 
+The **From** menu offers every address a person has (their main address and
+their aliases); the server only accepts addresses that are theirs.
+
+## Signatures
+
+Each address can have a signature (webmail › **Options**). It's stored as
+the `textSignature` of that address's JMAP *Identity* in Stalwart, and added
+below `-- ` to new messages, replies and forwards. Changing **From** swaps
+in that address's signature.
+
+## Domains and aliases
+
+- **Domains.** `MAIL_DOMAIN` is the main domain. More can be added with
+  `ALIAS_DOMAINS` or on admin › **Domains**. Each is created in Stalwart
+  with its own DKIM key. Press **Connect Cloudflare** after adding one: it
+  turns on Email Routing for it and adds its SPF, DKIM and DMARC records.
+  For a subdomain such as `hl.example.org`, routing is turned on for that
+  name only: WebMail checks the parent domain's mail records before and
+  after, and removes anything Cloudflare adds there, so mail for
+  `example.org` itself (say, at iCloud) is untouched. It refuses to turn on
+  routing for a name that already has another provider's MX records.
+  The Cloudflare token needs access to each domain's zone.
+- **Aliases.** Extra addresses on any of the domains, stored in Stalwart as
+  the account's aliases (so mail apps can send from them too), each with a
+  Cloudflare routing rule. Admins manage them on the People page; people
+  manage their own under **Options** (up to `MAX_ALIASES`).
+- **Own inbox.** An alias marked "own inbox" gets a folder named after the
+  address. WebMail installs a Sieve script for the person (named
+  `webmail-aliases`, through JMAP) that files mail sent to that address
+  into its folder, after sending spam to Junk:
+
+  ```
+  if anyof (envelope :is "to" "jane@hl.example.org",
+            header :is "X-WebMail-Delivered-To" "jane@hl.example.org") {
+    fileinto :create "jane@hl.example.org"; stop;
+  }
+  ```
+
+  The script is brought up to date when the person signs in or opens
+  their mail, and right away when an admin changes it.
+
 ## Signing in and one-time passwords
 
-- Sign-in is checked by Stalwart (Pemberley asks it for a JMAP session).
+- Sign-in is checked by Stalwart (WebMail asks it for a JMAP session).
 - A one-time password is a normal Stalwart password with an expiry date.
-  Pemberley marks the person as "must change"; after signing in they can't
+  WebMail marks the person as "must change"; after signing in they can't
   reach their mail until they choose a password. Choosing one removes the
   expiry date.
-- The admin password is separate: Pemberley stores an scrypt hash of it.
+- The admin password is separate: WebMail stores an scrypt hash of it.
+
+## One sign-in for the home apps
+
+The sister apps (NetBoot, Arcade, Podcasts, Wiki, Network) don't keep their
+own accounts. Their sign-in page posts the user name and password to
+WebMail's `POST /api/auth/check`, which:
+
+- only answers home-network and VPN addresses, and only if `APP_SIGNIN`
+  is on;
+- is rate-limited per app, address and user name;
+- for `admin` / `administrator`, checks the WebMail admin password and
+  answers `{ ok: true, admin: true }`;
+- for anyone else, checks the password with Stalwart, refuses accounts that
+  still have a one-time password, and answers with their name and address.
+
+Each app remembers a scrypt hash of a successful sign-in for 30 days, so it
+keeps working on its own when WebMail is down (see each app's
+`lib/signin.js`).
 
 ## Where things are kept
 
@@ -51,6 +112,6 @@ service you configured ("smarthost"), signed with your DKIM key.
 | --- | --- |
 | `data/stalwart/etc` | Stalwart's `config.json` (where its database is). |
 | `data/stalwart/data` | Stalwart's database: mailboxes, settings, DKIM key. |
-| `data/pemberley` | `pemberley.json`: admin password hash, people, settings, activity log. |
+| `data/pemberley` | `pemberley.json`: admin password hash, people and their aliases, extra domains, settings, activity log. |
 | `data/secrets` | `stalwart-admin` (generated), `relay-password`, `cloudflare-token`. Owner-only files. |
 | `data/tunnel` | `token`: the tunnel's run key, written during Connect. |

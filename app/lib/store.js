@@ -1,6 +1,6 @@
 'use strict';
 // ============================================================================
-// store.js — Pemberley's own small memory: one JSON file (/data/pemberley.json)
+// store.js — WebMail's own small memory: one JSON file (/data/pemberley.json)
 // for settings and the user list, plus one file per secret in /secrets.
 // The mail itself lives in the Stalwart mail server, not here.
 // ============================================================================
@@ -20,13 +20,20 @@ function defaults() {
   return {
     version: 1,
     admin: null, // { salt, hash } of the admin password, set on first visit to /admin
-    users: {},   // per person: { displayName, mustChange, otpExpires, createdAt }
+    // Per person (keyed by the part before the @):
+    //   { displayName, mustChange, otpExpires, createdAt,
+    //     aliases: [{ address, inbox, createdAt }],  // extra addresses; inbox = has its own inbox folder
+    //     filterVersion }                             // which alias setup their mail-filing rule matches
+    users: {},
     settings: {
+      // Extra domains for alias addresses (besides MAIL_DOMAIN), e.g. ["hl.example.com"].
+      domains: [],
       // The outgoing "smarthost" (sending service) details; its password is a secret file.
       relay: { host: '', port: 587, username: '' },
       // Cloudflare details (the API token is a secret file).
       cloudflare: {
         accountId: '', zoneId: '', tunnelId: '',
+        zones: {},              // mail domain → Cloudflare zone id, for every domain in use
         connected: false,       // true after a successful "Connect Cloudflare" run
         lastSetup: null,        // results of the last run, shown on the admin page
         ingestPublicKey: '',    // the drop-off's public signature key (JSON Web Key text)
@@ -45,15 +52,22 @@ function load() {
     const saved = JSON.parse(fs.readFileSync(FILE, 'utf8'));
     // …then merge it over the defaults, one level deep for the settings groups.
     state = { ...d, ...saved };
+    // Domains from the ALIAS_DOMAINS setting are always on the list.
+    const domains = new Set([...((saved.settings || {}).domains || []), ...config.ALIAS_DOMAINS]);
+    domains.delete(config.MAIL_DOMAIN); // the main domain is never an "extra" one
     state.settings = {
       ...d.settings, ...(saved.settings || {}),
+      domains: [...domains].sort(),
       relay: { ...d.settings.relay, ...((saved.settings || {}).relay || {}) },
       cloudflare: { ...d.settings.cloudflare, ...((saved.settings || {}).cloudflare || {}) },
     };
   } catch {
     // No file yet (first start) or unreadable: start fresh.
     state = d;
+    state.settings.domains = config.ALIAS_DOMAINS.filter((x) => x !== config.MAIL_DOMAIN);
   }
+  // Older files: give everyone an (empty) alias list.
+  for (const u of Object.values(state.users)) if (!Array.isArray(u.aliases)) u.aliases = [];
   return state;
 }
 

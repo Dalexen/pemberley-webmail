@@ -73,6 +73,16 @@
     bad: '<circle cx="8" cy="8" r="6.8" fill="#e2473a" stroke="#a52a1e"/><path d="m5.5 5.5 5 5m0-5-5 5" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/>',
     // A server tower.
     server: '<rect x="3.5" y="1" width="9" height="14" rx="1" fill="#8e9db0" stroke="#4d5b6d"/><path d="M5 4h6M5 6h6" stroke="#cfd8e3"/><circle cx="6" cy="11.5" r=".9" fill="#5fe05a"/>',
+    // A house (the home page).
+    home: '<path d="M8 1.6 1.2 7.6h2v6.8h3.8V10h2v4.4h3.8V7.6h2z" fill="#f2f6fb" stroke="#3a6ea8" stroke-linejoin="round"/><path d="M7 10h2v4.4H7z" fill="#e8a33d"/>',
+    // An open book (articles, the Wiki).
+    book: '<path d="M1.5 3.5c2.4-.9 4.6-.6 6.5.8v10c-1.9-1.4-4.1-1.7-6.5-.8z" fill="#fff" stroke="#3a6ea8"/><path d="M14.5 3.5c-2.4-.9-4.6-.6-6.5.8v10c1.9-1.4 4.1-1.7 6.5-.8z" fill="#e4f0fc" stroke="#3a6ea8"/><path d="M3.3 6.2c1.2-.3 2.4-.1 3.3.4M3.3 8.4c1.2-.3 2.4-.1 3.3.4M9.4 6.6c.9-.5 2.1-.7 3.3-.4" stroke="#9fb3cb"/>',
+    // A blue globe (the internet, languages).
+    globe: '<circle cx="8" cy="8" r="6.8" fill="#4aa3e8" stroke="#1c5aa6"/><path d="M1.5 8h13M8 1.2c-2.4 2-2.4 11.6 0 13.6M8 1.2c2.4 2 2.4 11.6 0 13.6M2.6 4.6h10.8M2.6 11.4h10.8" fill="none" stroke="#d8ecfb" stroke-width=".9"/>',
+    // Three linked boxes (a network).
+    network: '<rect x="5.5" y="1" width="5" height="4" rx=".6" fill="#8e9db0" stroke="#4d5b6d"/><rect x="1" y="11" width="5" height="4" rx=".6" fill="#3a86d6" stroke="#1c5aa6"/><rect x="10" y="11" width="5" height="4" rx=".6" fill="#43a843" stroke="#2a7a2a"/><path d="M8 5v3M3.5 11V8h9v3" fill="none" stroke="#4d5b6d" stroke-width="1.2"/>',
+    // A shield (blocking ads and trackers).
+    shield: '<path d="M8 1.2 14 3.5v4c0 3.5-2.6 6.2-6 7.3C4.6 13.7 2 11 2 7.5v-4z" fill="#43a843" stroke="#2a7a2a"/><path d="m5.2 8 2 2 3.8-4" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>',
     // A key (passwords).
     key: '<circle cx="5" cy="8" r="3.3" fill="#f6c343" stroke="#9a6d00"/><circle cx="4.3" cy="8" r="1" fill="#fff"/><path d="M8.2 8H15v2.2M12.5 8v1.6" fill="none" stroke="#9a6d00" stroke-width="1.6"/>',
   };
@@ -100,16 +110,22 @@
 
   // One logo per app, each with its own colour and picture.
   const LOGOS = {
-    // Pemberley WebMail: a white envelope on blue.
+    // WebMail (codename Pemberley): a white envelope on blue.
     pemberley: () => orb('pm', '#5fb0f2', '#1c5aa6',
       '<rect x="13" y="19" width="38" height="27" rx="3" fill="#fff"/><path d="m14 21 18 14 18-14" fill="none" stroke="#2f7fd0" stroke-width="3.2" stroke-linejoin="round"/>'),
-    // Netherfield NetBoot: a disc with a network arrow, on green.
+    // NetBoot (codename Netherfield): a disc with a network arrow, on green.
     netboot: () => orb('nb', '#72d06a', '#1f7a2a',
       '<circle cx="30" cy="34" r="15" fill="#fff"/><circle cx="30" cy="34" r="4.5" fill="#2f8a2f"/><path d="M44 14v14M38 22l6 6 6-6" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>'),
-    // Rosings Arcade: a joystick, on orange.
+    // Arcade (codename Rosings): a joystick, on orange.
     arcade: () => orb('ra', '#ffb347', '#c45a00',
       '<rect x="14" y="38" width="36" height="11" rx="4" fill="#fff"/><path d="M32 38V25" stroke="#fff" stroke-width="4" stroke-linecap="round"/><circle cx="32" cy="21" r="7" fill="#e2473a" stroke="#fff" stroke-width="2.5"/><circle cx="43" cy="43.5" r="2.6" fill="#2f7fd0"/>'),
-    // Longbourn Podcasts: a microphone, on purple.
+    // Wiki (codename Lambton): an open book, on teal.
+    wiki: () => orb('lw', '#6fd6e0', '#137483',
+      '<path d="M10 20c7-3 14-2 21 3v24c-7-5-14-6-21-3z" fill="#fff"/><path d="M54 20c-7-3-14-2-21 3v24c7-5 14-6 21-3z" fill="#e3f7f9"/><path d="M15 27c4-1 8-.5 11 1.5M15 32c4-1 8-.5 11 1.5M38 28.5c3-2 7-2.5 11-1.5M38 33.5c3-2 7-2.5 11-1.5" stroke="#5fb8c2" stroke-width="1.6" stroke-linecap="round"/>'),
+    // Network (codename Meryton): three linked computers, on slate blue.
+    network: () => orb('mn', '#9db4d6', '#33507a',
+      '<rect x="24" y="13" width="16" height="11" rx="2" fill="#fff"/><rect x="10" y="40" width="16" height="11" rx="2" fill="#fff"/><rect x="38" y="40" width="16" height="11" rx="2" fill="#fff"/><path d="M32 24v8M18 40v-8h28v8" fill="none" stroke="#fff" stroke-width="3.2" stroke-linejoin="round"/>'),
+    // Podcasts (codename Longbourn): a microphone, on purple.
     podcasts: () => orb('lp', '#b493f2', '#4d2f9e',
       '<rect x="25" y="14" width="14" height="23" rx="7" fill="#fff"/><path d="M19 30a13 13 0 0 0 26 0M32 43v7M25 50h14" fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round"/>'),
   };

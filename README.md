@@ -1,20 +1,23 @@
 # Pemberley WebMail
 
-Your own email server for a domain you own, with a classic late-2000s webmail
-look: glossy sky-blue header, folder pane with little icons, and a toolbar of
+**WebMail** (codename Pemberley) is your own email server for a domain you
+own, with a classic late-2000s webmail look: glossy sky-blue header, folder pane with little icons, and a toolbar of
 **New · Reply · Delete · Junk · Move to**.
 
 - **Webmail** with folders, search, flags, drafts, attachments, Junk and Deleted, drag-and-drop, keyboard shortcuts.
 - **Admin pages** to add and remove people. A new person can get a **one-time password**; when they first sign in they choose their own.
+- **More domains and aliases**: add extra domains (such as `hl.example.org`), and give each person extra addresses on any of them. Each alias can have **its own inbox** (a folder its mail goes to) or share the main one, and people can send from any of their addresses.
+- **Signatures**, one per address, added to new messages and replies.
+- **One sign-in for your home apps**: the sister apps ([NetBoot](https://github.com/Dalexen/netherfield-netboot), [Arcade](https://github.com/Dalexen/rosings-arcade), [Podcasts](https://github.com/Dalexen/longbourn-podcasts), [Wiki](https://github.com/Dalexen/lambton-wiki), [Network](https://github.com/Dalexen/meryton-network)) sign people in with their WebMail accounts, and `admin` with the WebMail admin password.
 - **Receives mail through Cloudflare Email Routing**, so it works behind CGNAT or without open ports (T-Mobile, Starlink and similar).
 - **Sends mail through any SMTP sending service** (Brevo, Mailgun, SMTP2GO, …), because many home internet providers block port 25.
 - **Mail apps**: IMAP (993) and SMTP submission (465) for Apple Mail, Thunderbird, Outlook and others, on your own network or VPN.
 - No frameworks and no npm packages: plain Node.js, and every line is commented.
 
-Pemberley is the web front-end and setup helper. The mail itself is stored and
+WebMail is the web front-end and setup helper. The mail itself is stored and
 filtered by the [Stalwart](https://stalw.art) mail server, which runs beside it.
 
-> The look is inspired by webmail of around 2008–2011. Pemberley isn't affiliated
+> The look is inspired by webmail of around 2008–2011. WebMail isn't affiliated
 > with Microsoft or any other mail provider, and it uses its own names and icons.
 
 ## How it works
@@ -25,11 +28,11 @@ filtered by the [Stalwart](https://stalw.art) mail server, which runs beside it.
  someone@gmail ─► Cloudflare Email Routing      │
                   └─► Worker "pemberley-inbound"│
                        signs the message        │
-                       └─► Cloudflare Tunnel ───┼─► cloudflared ─► Pemberley drop-off (8081)
+                       └─► Cloudflare Tunnel ───┼─► cloudflared ─► WebMail drop-off (8081) 
                                                 │                   checks the signature
                                                 │                   └─► Stalwart (stores, filters spam)
                                                 │
- you, in a browser ─────────────────────────────┼─► Pemberley webmail + admin (8085)
+ you, in a browser ─────────────────────────────┼─► WebMail webmail + admin (8085)
  your mail app ─────────────────────────────────┼─► Stalwart IMAP 993 / SMTP 465
                                                 │
  outgoing mail ◄─ sending service (SMTP 587) ◄──┼── Stalwart
@@ -71,13 +74,18 @@ starts.
 1. **Admin password** — the first visit to `/admin` asks you to create it.
 2. **Receiving** (admin › Receiving) — create a Cloudflare API token with the
    permissions listed on that page, paste it, press **Connect Cloudflare**.
-   Pemberley turns on Email Routing for your mail domain, creates the tunnel,
+   WebMail turns on Email Routing for your mail domain(s), creates the tunnel,
    uploads the Worker with a new signing key, adds SPF/DKIM/DMARC records, and
-   a routing rule for each person. See [docs/cloudflare.md](docs/cloudflare.md).
+   a routing rule for each address. See [docs/cloudflare.md](docs/cloudflare.md).
 3. **Sending** (admin › Sending) — enter your sending service's SMTP server,
    port, username and password. See [docs/sending.md](docs/sending.md).
 4. **People** — add people. With a one-time password, the admin page shows it
    once; give it to them and they choose their own when they sign in.
+5. **Domains and aliases** (optional) — add extra domains under admin ›
+   Domains (or with `ALIAS_DOMAINS`), press **Connect Cloudflare** again so
+   they receive mail, then give people aliases under People (or let them add
+   their own under **Options** in the webmail). See
+   [docs/how-it-works.md](docs/how-it-works.md#domains-and-aliases).
 
 ## Settings (environment variables)
 
@@ -86,7 +94,10 @@ starts.
 | `MAIL_DOMAIN` | *(required)* | The domain of your addresses, e.g. `mail.example.com`. |
 | `CLOUDFLARE_ZONE` | last two labels of `MAIL_DOMAIN` | Your Cloudflare zone, if that guess is wrong (e.g. `example.co.uk`). |
 | `INGEST_HOSTNAME` | `mail-in.<zone>` | Public hostname of the drop-off (a tunnel CNAME is created for it). |
-| `APP_NAME` | `Pemberley WebMail` | Name in the header and page titles. |
+| `APP_NAME` | `WebMail` | Name in the header and page titles. |
+| `ALIAS_DOMAINS` | *(none)* | Extra domains for aliases, comma-separated, e.g. `hl.example.org,hl.example.net`. More can be added on the Domains page. |
+| `MAX_ALIASES` | `20` | How many aliases each person may have. |
+| `APP_SIGNIN` | `true` | Let the sister apps on your network check sign-ins with WebMail (`false` turns it off). |
 | `OTP_DAYS` | `7` | How many days a one-time password stays valid. |
 | `WORKER_NAME` | `pemberley-inbound` | Name of the Cloudflare Worker. |
 | `STALWART_URL` | `http://stalwart:8080` | Where the mail server's API is. |
@@ -96,12 +107,13 @@ starts.
 ## Security notes
 
 - Keep port 8085 (webmail/admin) on your own network or VPN. Don't port-forward it.
-- Passwords are checked by the mail server; Pemberley keeps only a scrypt hash of the admin password.
+- Passwords are checked by the mail server; WebMail keeps only a scrypt hash of the admin password.
 - One-time passwords expire (7 days by default) and must be replaced at first sign-in.
 - Every form and API call is protected against cross-site request forgery; sessions use `HttpOnly`, `SameSite=Strict` cookies.
 - Messages are shown in a sandboxed frame with no scripts; pictures from the internet are blocked until you click **Show content**.
 - The drop-off accepts only messages signed by your Worker (ECDSA P-256), less than 5 minutes old, never replayed, and only for your domain.
-- Pemberley refuses to change any DNS record outside your mail domain, its `_dmarc` / `_domainkey` names, and the drop-off hostname.
+- WebMail refuses to change any DNS record outside your mail domains, their `_dmarc` / `_domainkey` names, and the drop-off hostname. For a subdomain such as `hl.example.org` it never changes the parent domain's mail records, and it refuses to turn on Email Routing for a name that already receives mail elsewhere.
+- The sign-in check for the sister apps (`POST /api/auth/check`) only answers home-network and VPN addresses, is rate-limited, and refuses accounts that still have a one-time password.
 
 ## Files
 

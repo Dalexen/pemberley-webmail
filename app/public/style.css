@@ -1,5 +1,5 @@
 /* ===========================================================================
-   style.css — the parts of the look that only Pemberley WebMail needs.
+   style.css — the parts of the look that only WebMail (codename Pemberley) needs.
    The shared theme (header, toolbar, panes, buttons) is in classic.css.
    =========================================================================== */
 
@@ -97,6 +97,23 @@
 .pm-steps li { margin: 3px 0; }
 .pm-status { list-style: none; margin: 0; padding: 0; }
 .pm-status li { padding: 4px 0; }
+
+/* ---- Extra addresses (admin People page and Options) ---- */
+.pm-aliases { margin-top: 4px; font-size: 12px; }
+.pm-aliases summary { cursor: pointer; color: var(--cl-link, #0e5cb5); }
+.pm-aliases ul { list-style: none; margin: 4px 0; padding: 0; }
+.pm-aliases li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 2px 0; }
+.pm-inline { display: inline; margin: 0; }
+.pm-alias-add { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; }
+.pm-alias-add input[name=local], .pm-alias-add input:not([type]) { width: 120px; }
+.pm-group th { text-align: left; background: #f1f6fc; color: #1d4f8c; }
+
+/* ---- Options page ---- */
+.pm-options { display: flex; flex-direction: column; flex: 1; }
+.pm-opt-body { padding: 6px 14px 20px; max-width: 760px; }
+.pm-opt-body h3 { margin: 14px 0 4px; font-size: 14px; color: #1d4f8c; }
+.pm-sig-row { margin: 8px 0 12px; }
+.pm-sig { width: 100%; font: 13px/1.45 var(--cl-font); margin: 3px 0; }
 
 /* ---- "Back to list" link: only needed when list and reader take turns ---- */
 .pm-back { display: none; margin-bottom: 4px; font-size: 11px; }

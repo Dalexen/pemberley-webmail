@@ -10,10 +10,11 @@
 //   sig    = ECDSA P-256 / SHA-256 over text, raw r||s, base64url-encoded
 // ============================================================================
 const crypto = require('crypto');   // hashing and signature checks
-const config = require('./config'); // MAIL_DOMAIN, INGEST_PUBLIC_KEY
+const config = require('./config'); // INGEST_PUBLIC_KEY
 const store = require('./store');   // the public key saved by "Connect Cloudflare"
 const smtp = require('./smtp');     // hands the message to the mail server
 const U = require('./util');        // readBody, send
+const domains = require('./domains'); // which domains are ours
 
 // Signatures already used, so a captured request can't be replayed: signature → expiry time.
 const seen = new Map();
@@ -64,6 +65,25 @@ setInterval(() => {
   for (const [sig, until] of seen) if (until < now) seen.delete(sig);
 }, 60 * 1000).unref(); // unref: this timer alone shouldn't keep the process running
 
+// Remove every copy of header `name` from a raw message (only from the header
+// block at the top, including its folded continuation lines). Returns a Buffer.
+function stripHeader(raw, name) {
+  const text = raw.toString('latin1');            // latin1 keeps every byte as one character
+  const m = /\r?\n\r?\n/.exec(text);              // the blank line that ends the headers
+  if (!m) return raw;                              // no body: leave it alone
+  const head = text.slice(0, m.index);
+  const lines = head.split(/\r?\n/);
+  const out = [];
+  let skipping = false;
+  for (const line of lines) {
+    if (/^[ \t]/.test(line)) { if (!skipping) out.push(line); continue; } // a folded continuation line
+    skipping = line.toLowerCase().startsWith(name.toLowerCase() + ':');
+    if (!skipping) out.push(line);
+  }
+  if (out.length === lines.length) return raw;    // nothing removed
+  return Buffer.from(out.join('\r\n') + text.slice(m.index), 'latin1');
+}
+
 // The HTTP handler for the drop-off port.
 async function handle(req, res) {
   // Only the path, without any query string.
@@ -74,13 +94,13 @@ async function handle(req, res) {
   if (p !== '/ingest' || req.method !== 'POST') return U.send(res, 404, 'Not found');
   // No key yet: ask Cloudflare to retry later (451 = temporary).
   const key = publicKey();
-  if (!key) return U.send(res, 451, 'Pemberley is not connected to Cloudflare yet');
+  if (!key) return U.send(res, 451, 'This mail server is not connected to Cloudflare yet');
   // The envelope addresses exactly as the Worker signed them…
   const rawTo = String(req.headers['x-envelope-to'] || '').trim();
   const from = String(req.headers['x-envelope-from'] || '').trim();
-  // …and the recipient in lower case for our checks. It must be one of our addresses.
+  // …and the recipient in lower case for our checks. It must be on one of our domains.
   const to = rawTo.toLowerCase();
-  if (!/^[^@\s<>]+@[^@\s<>]+$/.test(to) || !to.endsWith('@' + config.MAIL_DOMAIN)) return U.send(res, 550, `${to} is not handled here`);
+  if (!/^[^@\s<>]+@[^@\s<>]+$/.test(to) || !domains.isOurs(to)) return U.send(res, 550, `${to} is not handled here`);
   // A sender address with spaces or angle brackets is malformed.
   if (from && !/^[^\s<>]+$/.test(from)) return U.send(res, 550, 'Bad sender address');
   // Read the message (Cloudflare's limit is 25 MiB; allow a little more).
@@ -97,6 +117,9 @@ async function handle(req, res) {
     console.warn(new Date().toISOString(), 'drop-off refused:', problem);
     return U.send(res, 403, 'Forbidden');
   }
+  // Note which address it was delivered to (the alias-inbox filing rule reads
+  // this), after removing any copy of that header the sender put in themselves.
+  raw = Buffer.concat([Buffer.from(`X-WebMail-Delivered-To: ${to}\r\n`, 'latin1'), stripHeader(raw, 'X-WebMail-Delivered-To')]);
   // Hand it to the mail server, which files it (and runs its spam filter).
   const r = await smtp.deliver({ from, to, raw });
   if (r.ok) {
@@ -108,4 +131,4 @@ async function handle(req, res) {
   return U.send(res, r.permanent ? 550 : 451, r.reply.slice(0, 300));
 }
 
-module.exports = { handle, verify, publicKey };
+module.exports = { handle, verify, publicKey, stripHeader };

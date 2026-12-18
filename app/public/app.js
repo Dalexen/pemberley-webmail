@@ -23,6 +23,7 @@
     openId: null,       // id of the message in the reading pane
     open: null,         // its details
     composing: null,    // the message being written, or null
+    me: { addresses: [{ address: ME.email, main: true, signature: '' }], domains: [] }, // addresses + signatures (from /api/me)
   };
 
   // ---------- helpers ----------
@@ -104,7 +105,9 @@
     sent: ['Sent', 'sent'], trash: ['Deleted', 'trash'], archive: ['Archive', 'archive'],
   };
   const mbName = (mb) => (FOLDER[mb.role] ? FOLDER[mb.role][0] : mb.name);
-  const mbIcon = (mb) => (FOLDER[mb.role] ? FOLDER[mb.role][1] : 'folder');
+  // Alias addresses with their own inbox get a folder named after the address; show it with the inbox icon.
+  const isAliasInbox = (mb) => !mb.role && S.me.addresses.some((a) => !a.main && a.inbox && a.address === String(mb.name).toLowerCase());
+  const mbIcon = (mb) => (FOLDER[mb.role] ? FOLDER[mb.role][1] : isAliasInbox(mb) ? 'inbox' : 'folder');
   // True if the open folder is the one with this role (and no search/quick view is active).
   const inRole = (role) => S.current && S.roles[role] === S.current && !S.view && !S.search;
   // The workspace element (the area below the toolbar).
@@ -112,6 +115,10 @@
 
   // ---------- folders ----------
 
+  // Fetch the person's addresses and signatures.
+  async function loadMe() {
+    S.me = await api('/api/me');
+  }
   // Fetch folders and counts, then redraw them.
   async function loadMailboxes() {
     const { mailboxes } = await api('/api/mailboxes');
@@ -148,7 +155,7 @@
     for (const li of document.querySelectorAll('#quickViews li')) li.classList.toggle('active', S.view === li.dataset.view);
     // Unread count in the browser tab title, like "(3) Pemberley WebMail".
     const inbox = S.mailboxes.find((m) => m.role === 'inbox');
-    document.title = (inbox && inbox.unreadEmails ? `(${inbox.unreadEmails}) ` : '') + 'Inbox - Pemberley WebMail';
+    document.title = (inbox && inbox.unreadEmails ? `(${inbox.unreadEmails}) ` : '') + 'Inbox - WebMail';
   }
 
   // ---------- toolbar ----------
@@ -435,7 +442,7 @@
   }
   // Reply (to the sender) or Reply all (everyone except me).
   function reply(m, all) {
-    const mine = ME.email.toLowerCase();
+    const mine = S.me.addresses.map((a) => a.address);             // all of my addresses
     const replyTo = (m.replyTo && m.replyTo.length ? m.replyTo : m.from) || [];
     let cc = '';
     if (all) {
@@ -443,12 +450,24 @@
       cc = addrText([...(m.to || []), ...(m.cc || [])].filter((a) => !seen.has(a.email.toLowerCase()) && seen.add(a.email.toLowerCase())));
     }
     const subj = /^re:/i.test(m.subject || '') ? m.subject : 'RE: ' + (m.subject || '');
-    compose({ to: addrText(replyTo), cc, subject: subj, text: quote(m), ...refs(m) });
+    compose({ to: addrText(replyTo), cc, subject: subj, text: quote(m), from: myAddressIn(m), ...refs(m) });
   }
   // Forward with the original's attachments.
   function forward(m) {
     const subj = /^fw(d)?:/i.test(m.subject || '') ? m.subject : 'FW: ' + (m.subject || '');
-    compose({ subject: subj, text: quote(m), attachments: (m.attachments || []).map((a) => ({ blobId: a.blobId, name: a.name || 'attachment', type: a.type, size: a.size })) });
+    compose({ subject: subj, text: quote(m), from: myAddressIn(m), attachments: (m.attachments || []).map((a) => ({ blobId: a.blobId, name: a.name || 'attachment', type: a.type, size: a.size })) });
+  }
+  // Which of my addresses a message was sent to (so the reply comes from the same one).
+  function myAddressIn(m) {
+    const mine = new Set(S.me.addresses.map((a) => a.address));
+    const hit = [...(m.to || []), ...(m.cc || [])].find((a) => mine.has(String(a.email).toLowerCase()));
+    return hit ? hit.email.toLowerCase() : ME.email;
+  }
+  // The signature block for an address ("" if it has none). "-- " on its own
+  // line is the usual signature separator that mail apps recognise.
+  function sigBlock(address) {
+    const a = S.me.addresses.find((x) => x.address === address);
+    return a && a.signature ? '\n\n-- \n' + a.signature : '';
   }
 
   // Open a saved draft in the compose form.
@@ -460,13 +479,16 @@
       to: addrText(m.to), cc: addrText(m.cc), bcc: addrText(m.bcc), subject: m.subject || '', text: htmlToText(m.textForReply || ''),
       attachments: (m.attachments || []).map((a) => ({ blobId: a.blobId, name: a.name || 'attachment', type: a.type, size: a.size })),
       inReplyTo: m.inReplyTo && m.inReplyTo[0], references: m.references, draftId: id,
+      from: m.from && m.from[0] ? m.from[0].email.toLowerCase() : ME.email, keepText: true,
     });
   }
 
   // Show the compose form (full width, like the classic "New message" page).
   function compose(init) {
     S.openId = null; S.open = null;
-    const c = S.composing = { attachments: init.attachments || [], draftId: init.draftId || null, inReplyTo: init.inReplyTo, references: init.references, dirty: false };
+    const addrs = S.me.addresses.map((a) => a.address);
+    const from = addrs.includes(init.from) ? init.from : ME.email;
+    const c = S.composing = { attachments: init.attachments || [], draftId: init.draftId || null, inReplyTo: init.inReplyTo, references: init.references, dirty: false, from, sig: '' };
     ws().classList.add('composing');
     // One "Label: [input]" row.
     const field = (label, name, value, extra) => h('tr', {}, h('th', {}, h('label', { for: 'c_' + name, text: label })),
@@ -483,11 +505,23 @@
     c.pick = () => fileInput.click();
     const atts = h('div', { class: 'pm-compose-atts' });
     const body = h('textarea', { id: 'c_text', class: 'pm-compose-text', 'aria-label': 'Message' });
-    body.value = init.text || '';
+    // The signature goes above any quoted message (a saved draft already has it).
+    c.sig = init.keepText ? '' : sigBlock(from);
+    body.value = c.sig ? (init.text ? c.sig + init.text : c.sig) : (init.text || '');
+    // "From": a list to choose from when they have extra addresses.
+    const fromCell = addrs.length > 1
+      ? h('select', { id: 'c_from', class: 'cl-input', 'aria-label': 'From', onchange: (e) => {
+        // Swap the signature for the new address's one, if the old one is still there untouched.
+        const next = sigBlock(e.target.value);
+        if (c.sig && body.value.includes(c.sig)) body.value = body.value.replace(c.sig, next);
+        else if (!c.sig && next) body.value = next + body.value;
+        c.sig = next; c.from = e.target.value; c.dirty = true;
+      } }, ...addrs.map((a) => h('option', { value: a, selected: a === from, text: `${ME.name} <${a}>` })))
+      : `${ME.name} <${ME.email}>`;
     const wrap = h('div', { class: 'pm-compose' },
       h('div', { class: 'pm-compose-title', text: init.draftId ? 'Draft' : 'New message' }),
       h('table', { class: 'pm-compose-fields' }, h('tbody', {},
-        h('tr', {}, h('th', { text: 'From:' }), h('td', { text: `${ME.name} <${ME.email}>` })),
+        h('tr', {}, h('th', {}, h('label', { for: 'c_from', text: 'From:' })), h('td', {}, fromCell)),
         field('To:', 'to', init.to, ccToggle), ccRow, bccRow, field('Subject:', 'subject', init.subject))),
       h('div', { class: 'pm-insert' }, 'Insert: ', h('a', { href: '#', onclick: (e) => { e.preventDefault(); c.pick(); }, text: 'Attachments' })),
       atts, body, fileInput);
@@ -522,7 +556,7 @@
     return {
       to: $('#c_to').value, cc: $('#c_cc').value, bcc: $('#c_bcc').value, subject: $('#c_subject').value, text: $('#c_text').value,
       attachments: c.attachments.filter((a) => a.blobId).map((a) => ({ blobId: a.blobId, name: a.name, type: a.type })),
-      inReplyTo: c.inReplyTo, references: c.references, draftId: c.draftId,
+      inReplyTo: c.inReplyTo, references: c.references, draftId: c.draftId, from: c.from,
     };
   }
 
@@ -584,6 +618,64 @@
     return true;
   }
 
+  // ---------- options: extra addresses and signatures ----------
+
+  // Show the Options page in the reading pane.
+  async function openOptions() {
+    if (S.composing && !(await leaveCompose())) return;
+    S.openId = null; S.open = null;
+    ws().classList.add('reading');
+    try { await loadMe(); } catch (e) { return fail(e); }
+    const me = S.me;
+    const aliases = me.addresses.filter((a) => !a.main);
+    // Run a change, then redraw the page and the folders.
+    const change = async (json, okText) => {
+      try {
+        const r = await api('/api/aliases', { json });
+        toast(r.warning ? okText + ' ' + r.warning : okText, { error: Boolean(r.warning) });
+        await loadMailboxes(); await openOptions();
+      } catch (e) { fail(e); }
+    };
+    // The "add an address" form.
+    const local = h('input', { class: 'cl-input', placeholder: 'shop', 'aria-label': 'Part before the @', autocomplete: 'off' });
+    const domain = h('select', { class: 'cl-input', 'aria-label': 'Domain' }, ...me.domains.map((d) => h('option', { value: d, text: d })));
+    const own = h('input', { type: 'checkbox', checked: true });
+    const addForm = h('form', { class: 'pm-alias-add', onsubmit: (e) => {
+      e.preventDefault();
+      change({ action: 'add', local: local.value.trim().toLowerCase(), domain: domain.value, inbox: own.checked }, `Added ${local.value.trim().toLowerCase()}@${domain.value}.`);
+    } }, local, h('span', { text: '@' }), domain, h('label', { class: 'cl-small' }, own, ' Own inbox'),
+    h('button', { class: 'cl-btn cl-btn-small', type: 'submit', text: 'Add address' }));
+    // One row per extra address.
+    const rows = aliases.map((a) => h('tr', {},
+      h('td', {}, h('code', { text: a.address })),
+      h('td', {}, h('label', { class: 'cl-small' }, h('input', { type: 'checkbox', checked: a.inbox, onchange: (e) => change({ action: 'inbox', address: a.address, inbox: e.target.checked },
+        e.target.checked ? `Mail to ${a.address} now goes to its own inbox.` : `Mail to ${a.address} now goes to your Inbox.`) }), ' Own inbox')),
+      h('td', { class: 'actions' }, h('button', { class: 'cl-btn cl-btn-small cl-btn-danger', type: 'button', text: 'Remove', onclick: () => {
+        if (confirm(`Remove ${a.address}? Mail sent to it will bounce. Mail you already have stays.`)) change({ action: 'remove', address: a.address }, `Removed ${a.address}.`);
+      } }))));
+    // One signature box per address.
+    const sigs = me.addresses.map((a) => {
+      const ta = h('textarea', { class: 'cl-input pm-sig', rows: 4, 'aria-label': 'Signature for ' + a.address, placeholder: `${ME.name}` });
+      ta.value = a.signature || '';
+      return h('div', { class: 'pm-sig-row' }, h('div', { class: 'cl-small' }, h('strong', { text: a.address }), a.main ? ' (your main address)' : ''), ta,
+        h('div', {}, h('button', { class: 'cl-btn cl-btn-small', type: 'button', text: 'Save signature', onclick: async () => {
+          try { await api('/api/signature', { json: { address: a.address, text: ta.value } }); a.signature = ta.value; toast('Signature saved.'); } catch (e) { fail(e); }
+        } })));
+    });
+    $('#reader').replaceChildren(h('div', { class: 'pm-options' },
+      h('div', { class: 'pm-compose-title', text: 'Options' }),
+      h('div', { class: 'pm-opt-body' },
+        h('a', { href: '#', class: 'pm-back', text: '‹ Back to messages', onclick: (e) => { e.preventDefault(); closeReader(); } }),
+        h('h3', { text: 'Your addresses' }),
+        h('p', { class: 'cl-small', text: `Your main address is ${ME.email}. Extra addresses deliver to this same account, either to your Inbox or to their own inbox folder, and you can send from them.` }),
+        rows.length ? h('table', { class: 'cl-table' }, h('tbody', {}, ...rows)) : h('p', { class: 'cl-muted cl-small', text: 'No extra addresses yet.' }),
+        aliases.length < (me.maxAliases || 20) ? addForm : h('p', { class: 'cl-small cl-muted', text: 'You have the most extra addresses allowed.' }),
+        h('h3', { text: 'Signatures' }),
+        h('p', { class: 'cl-small', text: 'Added at the bottom of new messages and above quoted text in replies. Each address can have its own.' }),
+        ...sigs)));
+    renderCommands();
+  }
+
   // ---------- refresh ----------
 
   // Reload folders and the list (keeping ticks).
@@ -621,6 +713,9 @@
   setInterval(() => { if (!document.hidden) refresh(); }, 60000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
 
-  // Start: load folders, then open the Inbox.
-  loadMailboxes().then(openFolder).catch(fail);
+  // The Options link in the header.
+  $('#optionsLink').addEventListener('click', (e) => { e.preventDefault(); openOptions(); });
+
+  // Start: load addresses, then folders, then open the Inbox.
+  loadMe().catch(() => {}).then(loadMailboxes).then(openFolder).catch(fail);
 })();
