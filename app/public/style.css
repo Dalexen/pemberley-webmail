@@ -135,7 +135,8 @@
 }
 
 /* Sign-in: the user name box with "@domain" after it (hidden once an @ is typed). */
-.pm-userfield { display: flex; align-items: center; gap: 4px; }
-.pm-userfield input { flex: 1 1 auto; min-width: 0; }
-.pm-at { flex: none; color: var(--cl-muted); white-space: nowrap; }
+/* (".cl-field > span" in classic.css makes label parts blocks; these win over it.) */
+.cl-field > .pm-userfield { display: flex; align-items: center; gap: 4px; margin: 0; font-weight: normal; font-size: inherit; }
+.cl-field > .pm-userfield input { flex: 1 1 auto; min-width: 0; width: auto; }
+.pm-at { flex: none; color: #5b6b80; white-space: nowrap; }
 .pm-at[hidden] { display: none; }
