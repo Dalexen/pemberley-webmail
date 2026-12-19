@@ -124,6 +124,12 @@ starts.
 
 See [docs/files.md](docs/files.md) for a guide to every file.
 
+## The other home apps
+
+WebMail shares the "Classic Live" look and the home accounts with [Gracechurch Accounts](https://github.com/Dalexen/gracechurch-accounts), [Netherfield NetBoot](https://github.com/Dalexen/netherfield-netboot), [Rosings Arcade](https://github.com/Dalexen/rosings-arcade), [Longbourn Podcasts](https://github.com/Dalexen/longbourn-podcasts), [Lambton Wiki](https://github.com/Dalexen/lambton-wiki), [Meryton Network](https://github.com/Dalexen/meryton-network), [Hunsford Backups](https://github.com/Dalexen/hunsford-backups) and [Kympton Virtual Machines](https://github.com/Dalexen/kympton-vms).
+Your own apps can sign people in with the same accounts through the
+[Accounts API](https://github.com/Dalexen/gracechurch-accounts-api).
+
 ## License
 
 MIT — see [LICENSE](LICENSE). Stalwart and cloudflared are separate projects with their own licenses.

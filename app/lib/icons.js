@@ -89,6 +89,12 @@
     clock: '<circle cx="8.5" cy="8.5" r="6" fill="#fff" stroke="#3a6ea8"/><path d="M8.5 5v3.7l2.4 1.4" stroke="#1c5aa6" stroke-width="1.4" fill="none" stroke-linecap="round"/><path d="M1.2 6.8a7.4 7.4 0 0 1 2-3.6M1 3.2v3.5h3.4" stroke="#2f8a2f" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>',
     // A silver laptop: a computer (a Mac).
     laptop: '<rect x="3" y="3" width="10" height="7.5" rx="1" fill="#d9e6f5" stroke="#5f7189"/><rect x="4.3" y="4.2" width="7.4" height="5.1" fill="#6fb3ee"/><path d="M1 11.5h14l-1 2H2z" fill="#c8d2de" stroke="#5f7189" stroke-linejoin="round"/>',
+    // A monitor showing a smaller window: a virtual machine.
+    vm: '<rect x="1.5" y="2" width="13" height="9.5" rx="1" fill="#2f4e73" stroke="#1d3553"/><rect x="3" y="3.4" width="10" height="6.7" fill="#4fa3e0"/><rect x="5" y="4.8" width="6" height="4" fill="#e8f3fd" stroke="#1d5f9c" stroke-width=".7"/><path d="M5 4.8h6v1H5z" fill="#1d5f9c"/><path d="M6 11.5h4l.6 2H5.4z" fill="#8a9bb0"/><path d="M4 14h8" stroke="#5f7189" stroke-linecap="round"/>',
+    // A power symbol, green: start.
+    power: '<circle cx="8" cy="8.6" r="5.4" fill="none" stroke="#2c9a3c" stroke-width="2.2" stroke-dasharray="26 8" stroke-dashoffset="-4" stroke-linecap="round"/><path d="M8 2v6" stroke="#2c9a3c" stroke-width="2.2" stroke-linecap="round"/>',
+    // A red square: stop.
+    stop: '<rect x="3" y="3" width="10" height="10" rx="2" fill="#e0453c" stroke="#a3222d"/>',
     // Two people: everyone's accounts.
     people: '<circle cx="5.5" cy="5" r="2.4" fill="#f6c343" stroke="#9a6d00"/><path d="M1 13.5c0-2.8 2-4.5 4.5-4.5S10 10.7 10 13.5z" fill="#3a86d6" stroke="#1c5aa6"/><circle cx="11" cy="5.6" r="2" fill="#f8d77e" stroke="#9a6d00"/><path d="M9.2 9.4c.6-.3 1.2-.4 1.8-.4 2.2 0 4 1.5 4 4.5h-4" fill="#7cb6ec" stroke="#1c5aa6"/>',
   };
@@ -137,6 +143,9 @@
     // Accounts (codename Gracechurch): two people and a key, on gold.
     accounts: () => orb('ga', '#ffd86b', '#b07a00',
       '<circle cx="25" cy="24" r="7" fill="#fff"/><path d="M12 48c0-8 6-13 13-13s13 5 13 13z" fill="#fff"/><circle cx="42" cy="27" r="5.5" fill="#fff3c9"/><path d="M36 37c2-1.2 4-1.8 6-1.8 6 0 10 4.6 10 12.8H40" fill="#fff3c9"/>'),
+    // Virtual Machines (codename Kympton): a monitor with a window, on teal.
+    vms: () => orb('km', '#6fd6c8', '#11746a',
+      '<rect x="13" y="15" width="38" height="27" rx="3" fill="#fff"/><rect x="17" y="19" width="30" height="19" fill="#11746a"/><rect x="22" y="23" width="20" height="12" fill="#e9fbf8"/><path d="M22 23h20v3H22z" fill="#6fd6c8"/><path d="M27 42h10l2 6H25z" fill="#fff"/>'),
     // Podcasts (codename Longbourn): a microphone, on purple.
     podcasts: () => orb('lp', '#b493f2', '#4d2f9e',
       '<rect x="25" y="14" width="14" height="23" rx="7" fill="#fff"/><path d="M19 30a13 13 0 0 0 26 0M32 43v7M25 50h14" fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round"/>'),

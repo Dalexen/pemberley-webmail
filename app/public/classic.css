@@ -269,3 +269,14 @@ h1 { font-size: 22px; } h2 { font-size: 16px; } h3 { font-size: 13px; font-weigh
 .cl-dialog-text { padding: 16px 16px 14px; line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; }
 .cl-dialog-buttons { display: flex; justify-content: flex-end; gap: 8px; padding: 9px 12px; border-top: 1px solid var(--cl-line-soft);
   border-radius: 0 0 5px 5px; background: linear-gradient(to bottom, var(--cl-bar-1), var(--cl-bar-2)); }
+
+/* First-use screens (signin.js /welcome) and step lists. */
+.cl-signin-card.wide, .cl-signin-card:has(.cl-welcome) { width: 460px; }
+.cl-welcome-h { margin: 16px 0 4px; padding-top: 12px; border-top: 1px solid #dbe5f1; font-size: 13px; color: #1d4f8c; }
+.cl-welcome-h:first-of-type { margin-top: 8px; }
+.cl-welcome-next { margin: 6px 0 12px; padding-left: 20px; }
+.cl-welcome-next li { margin: 5px 0; }
+.cl-stepper { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 12px; padding: 0; list-style: none; font-size: 11px; }
+.cl-stepper li { padding: 3px 9px; border: 1px solid #c5d5ea; border-radius: 10px; color: #5b6b80; background: #f4f8fd; }
+.cl-stepper li.on { color: #fff; background: #3a78c3; border-color: #2d6ab7; }
+.cl-stepper li.done { color: #2f6b2f; background: #eef7ea; border-color: #b9d9ad; }
