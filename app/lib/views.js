@@ -264,8 +264,8 @@ ${cfReady ? '' : '<div class="cl-note warn">Receiving mail from the internet isn
   <div class="cl-box-body">
   <form method="post" action="/admin/users" class="cl-grid" autocomplete="off">
     <input type="hidden" name="csrf" value="${esc(csrf)}">
-    <label class="cl-field"><span>Name:</span><input name="displayName" required placeholder="Jane Bennet"></label>
-    <label class="cl-field"><span>Email address:</span><span class="pm-addr"><input name="username" required pattern="[a-z0-9][a-z0-9._\\-]{0,40}" placeholder="jane" title="Lowercase letters, numbers, dots, dashes and underscores"><em>@${esc(DOMAIN)}</em></span></label>
+    <label class="cl-field"><span>Name:</span><input name="displayName" required placeholder="Alex Morgan"></label>
+    <label class="cl-field"><span>Email address:</span><span class="pm-addr"><input name="username" required pattern="[a-z0-9][a-z0-9._\\-]{0,40}" placeholder="alex" title="Lowercase letters, numbers, dots, dashes and underscores"><em>@${esc(DOMAIN)}</em></span></label>
     <fieldset class="cl-radio cl-wide"><legend class="cl-small"><strong>Password:</strong></legend>
       <label><input type="radio" name="mode" value="otp" checked> Give them a one-time password; they choose their own when they first sign in</label>
       <label><input type="radio" name="mode" value="set"> I'll set their password now</label>
