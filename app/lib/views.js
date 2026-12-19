@@ -67,8 +67,8 @@ ${flash(error, 'error')}
 <form method="post" action="/login" autocomplete="on">
   <input type="hidden" name="csrf" value="${esc(csrf)}">
   <input type="hidden" name="next" value="${esc(next)}">
-  <label class="cl-field"><span>Email address:</span>
-    <input name="email" type="text" value="${esc(email)}" placeholder="someone@${esc(DOMAIN)}" autocomplete="username" autofocus required></label>
+  <label class="cl-field"><span>User name:</span>
+    <span class="pm-userfield"><input name="email" type="text" value="${esc(email)}" placeholder="for example: noah" autocomplete="username" autocapitalize="none" spellcheck="false" autofocus required><span class="pm-at" data-domain>@${esc(DOMAIN)}</span></span></label>
   <label class="cl-field"><span>Password:</span>
     <input name="password" type="password" autocomplete="current-password" required></label>
   <p><button class="cl-btn cl-btn-primary" type="submit">Sign in</button></p>

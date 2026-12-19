@@ -133,3 +133,9 @@
   .pm-list { min-width: 0; }
   .pm-insert, .pm-compose-atts { padding-left: 14px; }
 }
+
+/* Sign-in: the user name box with "@domain" after it (hidden once an @ is typed). */
+.pm-userfield { display: flex; align-items: center; gap: 4px; }
+.pm-userfield input { flex: 1 1 auto; min-width: 0; }
+.pm-at { flex: none; color: var(--cl-muted); white-space: nowrap; }
+.pm-at[hidden] { display: none; }

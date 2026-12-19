@@ -85,6 +85,9 @@ in that address's signature.
 
 ## Signing in and one-time passwords
 
+- The sign-in page asks for a **user name** and shows the mail domain
+  after the box (`@localmail.example.com`), so nobody has to type it. A full
+  address, or an alias, works too (the domain hint hides once an `@` is typed).
 - Sign-in is checked by Stalwart (WebMail asks it for a JMAP session).
 - A one-time password is a normal Stalwart password with an expiry date.
   WebMail marks the person as "must change"; after signing in they can't
@@ -114,6 +117,36 @@ rather than "wrong password". WebMail's own sign-in page works the same way.
 Each app remembers a scrypt hash of a successful sign-in for 30 days, so it
 keeps working on its own when WebMail is down (see each app's
 `lib/signin.js`).
+
+## The Accounts app (lib/accounts.js)
+
+With `ACCOUNTS_URL` set, WebMail works together with the Accounts app (one
+list of people for all the home apps). WebMail stays where mailboxes and
+their passwords live; Accounts asks WebMail to check passwords
+(`/api/auth/check`, above) and manages mailboxes through WebMail.
+
+- **Joining.** WebMail makes an id, a random key and a second random key,
+  the *provisioning key*, keeps them in `accounts-link.json` (readable by
+  WebMail only), and asks to join Accounts, sending a SHA-256 of its key and
+  the provisioning key. The administrator presses **Allow** on Accounts' Apps
+  page. WebMail keeps only a SHA-256 of the provisioning key for checking.
+- **Mailbox management for Accounts** (`/api/provision/...`, home network
+  only, and only with the provisioning key once WebMail is allowed):
+  `GET users` lists mailboxes; `POST create`, `password`, `name` and `remove`
+  add a mailbox (with a one-time or a chosen password), change a password,
+  rename, or delete a mailbox with its mail. Changes made this way appear on
+  the People page and in the activity list ("from Accounts").
+- **New passwords.** When someone chooses a new password in WebMail, or the
+  administrator sets one on the People page, WebMail tells Accounts
+  (`POST /api/apps/password`), so every app takes it at once.
+- **Turned off in Accounts.** Every five minutes WebMail copies who Accounts
+  has turned off. People without WebMail access can't open WebMail's pages;
+  people turned off entirely aren't vouched for to other apps either. Their
+  mail keeps arriving, and mail apps keep working (they sign in to the mail
+  server itself).
+
+Without `ACCOUNTS_URL`, none of this runs and WebMail manages its people on
+its own.
 
 ## Where things are kept
 

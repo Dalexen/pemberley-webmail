@@ -7,7 +7,9 @@
 //     reached only through the Cloudflare Tunnel (see lib/ingest.js).
 // It also answers /api/auth/check, which lets your other home apps (NetBoot,
 // Arcade, Podcasts, Wiki...) sign people in with their WebMail address and
-// password, and the WebMail admin password for "admin".
+// password, and the WebMail admin password for "admin"; and, when the
+// Accounts app is connected (ACCOUNTS_URL), /api/provision/..., through which
+// Accounts adds, resets and removes mailboxes (see lib/accounts.js).
 // No frameworks: just Node's built-in http module.
 // ============================================================================
 const http = require('http');                  // Node's web server
@@ -22,6 +24,7 @@ const cloudflare = require('./lib/cloudflare'); // Cloudflare setup
 const ingest = require('./lib/ingest');        // the drop-off handler
 const V = require('./lib/views');              // HTML pages
 const domains = require('./lib/domains');      // the main and alias mail domains
+const accounts = require('./lib/accounts');    // the optional link to the Accounts app
 
 const DOMAIN = config.MAIL_DOMAIN;                            // e.g. mail.example.com
 const PUBLIC = path.join(__dirname, 'public');                // folder of static files
@@ -247,6 +250,7 @@ async function handleLogin(req, res) {
   }
   if (found.error) return again(found.error, 401, f.email);
   const email = found.email;
+  if (accounts.blocked(localPart(email))) return again('Your account is turned off for WebMail. Ask your administrator.', 403, f.email);
   const key = U.clientIp(req) + '|' + email; // rate-limit per address and device
   if (U.rateLimited(key)) return again('Too many attempts. Wait a few minutes and try again.', 429, email);
   let sess;
@@ -302,6 +306,8 @@ async function handleChangePassword(req, res) {
     st.users[name] = { ...(st.users[name] || {}), mustChange: false, otpExpires: null };
   });
   store.event(`${s.email} set a new password`);
+  // Every other home app takes the new password at once (through Accounts, if connected).
+  accounts.passwordChanged(localPart(s.email), f.password).catch(() => {});
   // Sign in again with the new password so later requests use it.
   Object.assign(s, await jmap.login(s.email, f.password), { mustChange: false });
   return U.redirect(res, '/');
@@ -663,6 +669,7 @@ async function admin(req, res, pathname) {
     const email = `${username}@${DOMAIN}`;
     store.update((x) => { x.users[username] = { displayName, mustChange: otp, otpExpires: expires, createdAt: new Date().toISOString(), aliases: [] }; });
     store.event(`Added ${email}${otp ? ' with a one-time password' : ''}`);
+    if (!otp) accounts.passwordChanged(username, password).catch(() => {});
     let note = `${displayName} (${email}) was added.`;
     let kind = 'ok';
     // Route their mail from Cloudflare, if Cloudflare is connected.
@@ -688,19 +695,7 @@ async function admin(req, res, pathname) {
       store.event(`Reset the password for ${u.email}`);
       s.flash = { msg: `New one-time password made for ${u.displayName}.`, kind: 'ok', otp: { email: u.email, displayName: u.displayName, password, expires } };
     } else {
-      await stalwart.deleteUser(u.id);
-      store.update((x) => { delete x.users[u.name]; });
-      endSessionsFor(u.email);
-      let note = `${u.email} was removed.`;
-      let kind = 'ok';
-      if (cloudflare.configured()) {
-        // Their own address and every alias stop being routed here.
-        for (const a of [u.email, ...u.aliases]) {
-          try { await cloudflare.removeRule(a); } catch (e) { note += ` The Cloudflare rule for ${a} could not be removed: ${e.message}`; kind = 'warn'; }
-        }
-      }
-      store.event(`Removed ${u.email}`);
-      s.flash = { msg: note, kind };
+      s.flash = await removeMailbox(u);
     }
     return U.redirect(res, '/admin/users');
   }
@@ -871,6 +866,101 @@ async function admin(req, res, pathname) {
   return U.html(res, V.messagePage('Not found', '<p>That page doesn\'t exist. <a href="/admin">Back to admin</a></p>'), 404);
 }
 
+// Delete a person's mailbox (and all their mail), stop routing their
+// addresses, and sign them out. Returns { msg, kind } to show.
+async function removeMailbox(u) {
+  await stalwart.deleteUser(u.id);
+  store.update((x) => { delete x.users[u.name]; });
+  endSessionsFor(u.email);
+  let msg = `${u.email} was removed.`;
+  let kind = 'ok';
+  if (cloudflare.configured()) {
+    // Their own address and every alias stop being routed here.
+    for (const a of [u.email, ...u.aliases]) {
+      try { await cloudflare.removeRule(a); } catch (e) { msg += ` The Cloudflare rule for ${a} could not be removed: ${e.message}`; kind = 'warn'; }
+    }
+  }
+  store.event(`Removed ${u.email}`);
+  return { msg, kind };
+}
+
+// ---------------------------------------------------------------------------
+// Mailbox management for the Accounts app (only when ACCOUNTS_URL is set and
+// the administrator has allowed WebMail in Accounts). Every call must carry
+// the provisioning key WebMail gave Accounts (see lib/accounts.js) and come
+// from your own network. JSON in, JSON out:
+//   GET  /api/provision/users                       everyone with a mailbox
+//   POST /api/provision/create   { username, displayName, password, oneTime }
+//   POST /api/provision/password { username, password, oneTime }
+//   POST /api/provision/name     { username, displayName }
+//   POST /api/provision/remove   { username }       deletes the mailbox and its mail
+// A one-time password expires after OTP_DAYS and must be replaced at the
+// person's next WebMail sign-in, just like one made on the People page.
+// ---------------------------------------------------------------------------
+async function provision(req, res, p) {
+  const no = (error, status) => U.json(res, { ok: false, error }, status);
+  if (!isPrivateIp(U.clientIp(req)) || !accounts.authorized(req)) return no('Not allowed.', 403);
+  const meta = store.load().users;
+  const users = await stalwart.listUsers();
+  if (req.method === 'GET' && p === '/api/provision/users') {
+    return U.json(res, {
+      ok: true,
+      domain: DOMAIN,
+      users: users.map((u) => ({
+        username: u.name, email: u.email.toLowerCase(), displayName: u.displayName || u.name,
+        aliases: u.aliases, mustChange: Boolean((meta[u.name] || {}).mustChange),
+      })),
+    });
+  }
+  if (req.method !== 'POST') return no('Not found.', 404);
+  const b = await U.readJson(req, 8 * 1024);
+  const username = String(b.username || '').trim().toLowerCase();
+  const oneTime = Boolean(b.oneTime);
+  const password = String(b.password || '');
+  const expires = oneTime ? otpExpiry() : null;
+  const u = users.find((x) => x.name === username);
+
+  if (p === '/api/provision/create') {
+    const displayName = String(b.displayName || '').trim().slice(0, 80) || username;
+    if (!/^[a-z0-9][a-z0-9._-]{0,40}$/.test(username)) return no('Use lowercase letters, numbers, dots, dashes or underscores.', 400);
+    if (RESERVED.has(username)) return no(`"${username}" is reserved.`, 400);
+    if (u) return no(`${username}@${DOMAIN} already exists.`, 409);
+    if ((await stalwart.addressesInUse().catch(() => new Set())).has(`${username}@${DOMAIN}`)) return no(`${username}@${DOMAIN} is already someone's extra address.`, 409);
+    if (!oneTime && U.passwordProblem(password)) return no(U.passwordProblem(password), 400);
+    if (!password) return no('No password given.', 400);
+    await stalwart.createUser({ name: username, displayName, password, expiresAt: expires });
+    const email = `${username}@${DOMAIN}`;
+    store.update((x) => { x.users[username] = { displayName, mustChange: oneTime, otpExpires: expires, createdAt: new Date().toISOString(), aliases: [] }; });
+    store.event(`Added ${email} (from Accounts)`);
+    let warning = '';
+    if (cloudflare.configured()) {
+      try { await cloudflare.ensureRule(email); } catch (e) { warning = 'The Cloudflare routing rule could not be added: ' + e.message; }
+    }
+    return U.json(res, { ok: true, email, warning });
+  }
+  if (!u) return no(`${username} has no mailbox here.`, 404);
+  if (p === '/api/provision/password') {
+    if (!password) return no('No password given.', 400);
+    await stalwart.setPassword(u.id, password, expires);
+    store.update((x) => { x.users[u.name] = { ...(x.users[u.name] || { displayName: u.displayName }), mustChange: oneTime, otpExpires: expires }; });
+    endSessionsFor(u.email);
+    store.event(`${oneTime ? 'Reset' : 'Changed'} the password for ${u.email} (from Accounts)`);
+    return U.json(res, { ok: true });
+  }
+  if (p === '/api/provision/name') {
+    const displayName = String(b.displayName || '').trim().slice(0, 80);
+    if (!displayName) return no('No name given.', 400);
+    await stalwart.setDisplayName(u.id, displayName);
+    store.update((x) => { x.users[u.name] = { ...(x.users[u.name] || {}), displayName }; });
+    return U.json(res, { ok: true });
+  }
+  if (p === '/api/provision/remove') {
+    const r = await removeMailbox(u);
+    return U.json(res, { ok: true, warning: r.kind === 'ok' ? '' : r.msg });
+  }
+  return no('Not found.', 404);
+}
+
 // ---------------------------------------------------------------------------
 // Sign-in check for your other home apps (POST /api/auth/check).
 // The app sends { username, password } as JSON, from its server (never from a
@@ -912,6 +1002,7 @@ async function authCheck(req, res) {
   if (!sess) { U.noteFailure(key); U.noteFailure('app|' + ip); return no("That user name or password isn't right.", 401); }
   const meta = st.users[localPart(email)] || {};
   if (meta.mustChange) return no('Sign in to WebMail first and choose your own password.', 403);
+  if (accounts.disabled(localPart(email))) return no('This account is turned off. Ask your administrator.', 403);
   const rec = await userRecord(email).catch(() => null);
   return U.json(res, { ok: true, admin: false, user: { username: localPart(email), email, displayName: (rec && rec.displayName) || meta.displayName || localPart(email) } });
 }
@@ -940,6 +1031,7 @@ const main = http.createServer(async (req, res) => {
     }
     if (p === '/change-password') return await handleChangePassword(req, res);
     if (p === '/api/auth/check' && req.method === 'POST') return await authCheck(req, res);
+    if (p.startsWith('/api/provision/')) return await provision(req, res, p);
     if (p === '/admin' || p.startsWith('/admin/')) return await admin(req, res, p);
 
     const s = getSession(req, 'user');
@@ -972,6 +1064,8 @@ const dropoff = http.createServer((req, res) => {
 
 // Load settings once at start (creates the file on first run).
 store.load();
+// Join the Accounts app and copy its list, if ACCOUNTS_URL is set.
+accounts.start();
 
 // Wait for the mail server, then make sure it's set up (retry for ~5 minutes).
 (async function setup() {

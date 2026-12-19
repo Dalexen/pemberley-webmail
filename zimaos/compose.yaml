@@ -80,6 +80,9 @@ services:
       MAIL_DOMAIN: mail.example.com     # <-- CHANGE ME
       # Extra domains for aliases (optional, comma-separated):
       # ALIAS_DOMAINS: hl.example.org,hl.example.net
+      # The Accounts app's address (e.g. http://192.168.1.20:8094), to manage people for all
+      # the home apps in one place. Empty = WebMail manages its people on its own.
+      ACCOUNTS_URL: ""
       TZ: UTC
     ports:
       - target: 8080

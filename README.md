@@ -86,6 +86,10 @@ starts.
    they receive mail, then give people aliases under People (or let them add
    their own under **Options** in the webmail). See
    [docs/how-it-works.md](docs/how-it-works.md#domains-and-aliases).
+6. **Accounts** (optional) — to manage people for all the home apps in one
+   place, install [Accounts](https://github.com/Dalexen/gracechurch-accounts),
+   set `ACCOUNTS_URL` here and press **Allow** next to WebMail on Accounts'
+   Apps page.
 
 ## Settings (environment variables)
 
@@ -98,6 +102,7 @@ starts.
 | `ALIAS_DOMAINS` | *(none)* | Extra domains for aliases, comma-separated, e.g. `hl.example.org,hl.example.net`. More can be added on the Domains page. |
 | `MAX_ALIASES` | `20` | How many aliases each person may have. |
 | `APP_SIGNIN` | `true` | Let the sister apps on your network check sign-ins with WebMail (`false` turns it off). |
+| `ACCOUNTS_URL` | (none) | The [Accounts](https://github.com/Dalexen/gracechurch-accounts) app's address: one list of people for all the home apps, which can also add and remove mailboxes here. See [docs/how-it-works.md](docs/how-it-works.md#the-accounts-app-libaccountsjs). |
 | `OTP_DAYS` | `7` | How many days a one-time password stays valid. |
 | `WORKER_NAME` | `pemberley-inbound` | Name of the Cloudflare Worker. |
 | `STALWART_URL` | `http://stalwart:8080` | Where the mail server's API is. |

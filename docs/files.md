@@ -18,6 +18,7 @@ commented line by line. This page is the map.
 | `app/lib/jmap.js` | Mail for a signed-in person over JMAP: folders, messages, drafts, sending, attachments, identities and signatures, the alias-inbox Sieve script. |
 | `app/lib/smtp.js` | A tiny SMTP client that hands received mail to the mail server. |
 | `app/lib/ingest.js` | The drop-off: checks the Worker's signature and delivers the message. |
+| `app/lib/accounts.js` | The optional link to the Accounts app (`ACCOUNTS_URL`): joining, the provisioning key, who is turned off, and telling Accounts about new passwords. |
 | `app/lib/cloudflare.js` | "Connect Cloudflare": Email Routing for each domain, tunnel, Worker upload, DNS records, routing rules, with DNS safety checks across zones. |
 | `app/lib/views.js` | The HTML of every page. |
 | `app/lib/icons.js` | The shared "Classic Live" icon set and app logos (also served to the browser). |
@@ -28,7 +29,7 @@ commented line by line. This page is the map.
 | `app/public/dialog.js` | The shared "Are you sure?" and notice boxes, drawn inside the page in the classic look (the browser's own `confirm()` pop-ups don't show in some embedded browsers). Forms with `data-confirm` ask through it. |
 | `app/public/app.js` | The webmail client in the browser, including Options (addresses and signatures). |
 | `app/public/admin.js` | Admin page helpers: confirm prompts, password-box toggle, Copy buttons. |
-| `app/public/auth.js` | Warns when "Retype password" doesn't match. |
+| `app/public/auth.js` | Sign-in and password pages: hides the "@domain" hint once an @ is typed, and warns when "Retype password" doesn't match. |
 | `app/public/icon.svg` | The app icon. |
 
 ## Sister projects

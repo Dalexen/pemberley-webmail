@@ -85,6 +85,12 @@
     shield: '<path d="M8 1.2 14 3.5v4c0 3.5-2.6 6.2-6 7.3C4.6 13.7 2 11 2 7.5v-4z" fill="#43a843" stroke="#2a7a2a"/><path d="m5.2 8 2 2 3.8-4" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>',
     // A key (passwords).
     key: '<circle cx="5" cy="8" r="3.3" fill="#f6c343" stroke="#9a6d00"/><circle cx="4.3" cy="8" r="1" fill="#fff"/><path d="M8.2 8H15v2.2M12.5 8v1.6" fill="none" stroke="#9a6d00" stroke-width="1.6"/>',
+    // A clock face with a green "going back" arrow: a backup.
+    clock: '<circle cx="8.5" cy="8.5" r="6" fill="#fff" stroke="#3a6ea8"/><path d="M8.5 5v3.7l2.4 1.4" stroke="#1c5aa6" stroke-width="1.4" fill="none" stroke-linecap="round"/><path d="M1.2 6.8a7.4 7.4 0 0 1 2-3.6M1 3.2v3.5h3.4" stroke="#2f8a2f" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>',
+    // A silver laptop: a computer (a Mac).
+    laptop: '<rect x="3" y="3" width="10" height="7.5" rx="1" fill="#d9e6f5" stroke="#5f7189"/><rect x="4.3" y="4.2" width="7.4" height="5.1" fill="#6fb3ee"/><path d="M1 11.5h14l-1 2H2z" fill="#c8d2de" stroke="#5f7189" stroke-linejoin="round"/>',
+    // Two people: everyone's accounts.
+    people: '<circle cx="5.5" cy="5" r="2.4" fill="#f6c343" stroke="#9a6d00"/><path d="M1 13.5c0-2.8 2-4.5 4.5-4.5S10 10.7 10 13.5z" fill="#3a86d6" stroke="#1c5aa6"/><circle cx="11" cy="5.6" r="2" fill="#f8d77e" stroke="#9a6d00"/><path d="M9.2 9.4c.6-.3 1.2-.4 1.8-.4 2.2 0 4 1.5 4 4.5h-4" fill="#7cb6ec" stroke="#1c5aa6"/>',
   };
 
   // Wrap one icon's inside in a full <svg> element.
@@ -125,6 +131,12 @@
     // Network (codename Meryton): three linked computers, on slate blue.
     network: () => orb('mn', '#9db4d6', '#33507a',
       '<rect x="24" y="13" width="16" height="11" rx="2" fill="#fff"/><rect x="10" y="40" width="16" height="11" rx="2" fill="#fff"/><rect x="38" y="40" width="16" height="11" rx="2" fill="#fff"/><path d="M32 24v8M18 40v-8h28v8" fill="none" stroke="#fff" stroke-width="3.2" stroke-linejoin="round"/>'),
+    // Backups (codename Hunsford): a clock with a circling arrow, on crimson.
+    backups: () => orb('hb', '#f48a8a', '#a3222d',
+      '<circle cx="33" cy="34" r="15" fill="#fff"/><path d="M33 25v10l7 4" fill="none" stroke="#a3222d" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 31a21 21 0 0 1 6-12M11 17v10h10" fill="none" stroke="#fff" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>'),
+    // Accounts (codename Gracechurch): two people and a key, on gold.
+    accounts: () => orb('ga', '#ffd86b', '#b07a00',
+      '<circle cx="25" cy="24" r="7" fill="#fff"/><path d="M12 48c0-8 6-13 13-13s13 5 13 13z" fill="#fff"/><circle cx="42" cy="27" r="5.5" fill="#fff3c9"/><path d="M36 37c2-1.2 4-1.8 6-1.8 6 0 10 4.6 10 12.8H40" fill="#fff3c9"/>'),
     // Podcasts (codename Longbourn): a microphone, on purple.
     podcasts: () => orb('lp', '#b493f2', '#4d2f9e',
       '<rect x="25" y="14" width="14" height="23" rx="7" fill="#fff"/><path d="M19 30a13 13 0 0 0 26 0M32 43v7M25 50h14" fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round"/>'),

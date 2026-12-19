@@ -66,4 +66,7 @@ module.exports = {
   // Let other apps on your network (NetBoot, Arcade, Podcasts, Wiki...) check
   // WebMail sign-ins through /api/auth/check. "false" turns that off.
   APP_SIGNIN: env('APP_SIGNIN', 'true') !== 'false',
+  // The Accounts app's address (e.g. http://192.168.12.220:8094). Empty = no
+  // Accounts: WebMail manages its people on its own, as before. See lib/accounts.js.
+  ACCOUNTS_URL: env('ACCOUNTS_URL', ''),
 };

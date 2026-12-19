@@ -184,6 +184,11 @@ async function setPassword(id, password, expiresAt) {
   await one('x:Account/set', { update: { [id]: { credentials: credential(password, expiresAt) } } });
 }
 
+// Change the name shown for an account (Accounts' "Rename").
+async function setDisplayName(id, displayName) {
+  await one('x:Account/set', { update: { [id]: { description: displayName } } });
+}
+
 // Remove the expiry date after someone chooses their own password.
 async function clearPasswordExpiry(id) {
   await one('x:Account/set', { update: { [id]: { 'credentials/0/expiresAt': null } } });
@@ -316,6 +321,6 @@ async function queueSummary() {
 }
 
 module.exports = {
-  StalwartError, call, healthy, adminPassword, getDomainId, ensureDomain, listUsers, addressesInUse, setAliases, createUser, setPassword,
+  StalwartError, call, healthy, adminPassword, getDomainId, ensureDomain, listUsers, addressesInUse, setAliases, createUser, setPassword, setDisplayName,
   clearPasswordExpiry, deleteUser, configureRelay, reloadSettings, ensureSetup, ensureDkim, dkimPublicKey, queueSummary, DKIM_SELECTOR,
 };
