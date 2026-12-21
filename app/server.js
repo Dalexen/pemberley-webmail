@@ -25,6 +25,7 @@ const ingest = require('./lib/ingest');        // the drop-off handler
 const V = require('./lib/views');              // HTML pages
 const domains = require('./lib/domains');      // the main and alias mail domains
 const accounts = require('./lib/accounts');    // the optional link to the Accounts app
+const crypto = require('crypto');              // remembered sign-ins are saved encrypted
 
 const DOMAIN = config.MAIL_DOMAIN;                            // e.g. mail.example.com
 const PUBLIC = path.join(__dirname, 'public');                // folder of static files
@@ -34,43 +35,94 @@ const WORKER_CODE = fs.readFileSync(path.join(__dirname, 'worker', 'inbound.js')
 const RESERVED = new Set(['admin', 'administrator', 'root', 'postmaster', 'abuse', 'hostmaster', 'webmaster', 'mailer-daemon', 'noreply', 'no-reply']);
 
 // ---------------------------------------------------------------------------
-// Sessions: kept in memory (signing everyone out on restart is fine here).
+// Sessions: kept in memory. Ordinary ones end after a while without a visit
+// (and when the app restarts). "Remember this computer" ones last 30 days and
+// survive restarts and updates: each is saved in remembered.json, encrypted
+// (AES-256-GCM) with a key made from the id in the person's cookie, and filed
+// under a SHA-256 of that id. So the file alone can't be read, and can't be
+// turned back into a working cookie.
 // ---------------------------------------------------------------------------
 const sessions = new Map();                        // session id → { kind, ...data, seen }
 const IDLE = { user: 12 * 3600e3, admin: 2 * 3600e3 }; // idle time-out: 12 h for mail, 2 h for admin
+const REMEMBER_MS = 30 * 864e5;                    // "Remember this computer": 30 days
 const COOKIE = { user: 'pm_sid', admin: 'pm_admin' };  // cookie name for each kind
+const SAVED = path.join(config.DATA_DIR, 'remembered.json');
+let saved = {};
+try { saved = JSON.parse(fs.readFileSync(SAVED, 'utf8')); } catch { saved = {}; }
+const h256 = (s) => crypto.createHash('sha256').update(s).digest();
+const savedKey = (id) => h256('pm-id|' + id).toString('hex');     // where it's filed
+const sealKey = (id) => h256('pm-key|' + id);                      // what opens it
+const whoKey = (email) => h256('pm-who|' + String(email || '').toLowerCase()).toString('hex');
+function persist() {
+  try {
+    fs.writeFileSync(SAVED + '.tmp', JSON.stringify(saved), { mode: 0o600 });
+    fs.renameSync(SAVED + '.tmp', SAVED);
+  } catch (e) { console.error('could not save remembered sign-ins:', e.message); }
+}
+function seal(id, s) {
+  const iv = crypto.randomBytes(12);
+  const c = crypto.createCipheriv('aes-256-gcm', sealKey(id), iv);
+  const data = Buffer.concat([c.update(JSON.stringify(s), 'utf8'), c.final()]);
+  return { kind: s.kind, until: s.until, who: s.email ? whoKey(s.email) : '', iv: iv.toString('base64'), tag: c.getAuthTag().toString('base64'), data: data.toString('base64') };
+}
+function unseal(id, e) {
+  try {
+    const d = crypto.createDecipheriv('aes-256-gcm', sealKey(id), Buffer.from(e.iv, 'base64'));
+    d.setAuthTag(Buffer.from(e.tag, 'base64'));
+    return JSON.parse(Buffer.concat([d.update(Buffer.from(e.data, 'base64')), d.final()]).toString('utf8'));
+  } catch { return null; }
+}
+const expired = (s, now) => (s.remember ? now > s.until : now - s.seen > IDLE[s.kind]);
+function forget(id) { sessions.delete(id); const k = savedKey(id); if (saved[k]) { delete saved[k]; persist(); } }
 
 // The current session of `kind` ('user' or 'admin'), or null.
 function getSession(req, kind) {
   const id = U.parseCookies(req.headers.cookie)[COOKIE[kind]]; // session id from the cookie
-  const s = id && sessions.get(id);
+  if (!id) return null;
+  let s = sessions.get(id);
+  if (!s && saved[savedKey(id)]) { s = unseal(id, saved[savedKey(id)]); if (s) sessions.set(id, s); } // remembered, after a restart
   if (!s || s.kind !== kind) return null;                       // unknown or wrong kind
-  if (Date.now() - s.seen > IDLE[kind]) { sessions.delete(id); return null; } // timed out
+  if (expired(s, Date.now())) { forget(id); return null; }      // timed out
   s.seen = Date.now();                                          // still active: refresh
   return s;
 }
 // Start a session; returns the Set-Cookie value. HttpOnly = scripts can't read it;
-// SameSite=Strict = other sites can't make the browser send it.
-function startSession(kind, data) {
+// SameSite=Strict = other sites can't make the browser send it. Remembered: the
+// browser keeps the cookie for 30 days (otherwise until it closes).
+function startSession(kind, data, remember = false) {
   const id = U.randomToken(32);
-  sessions.set(id, { kind, ...data, seen: Date.now() });
-  return `${COOKIE[kind]}=${id}; Path=/; HttpOnly; SameSite=Strict`;
+  const now = Date.now();
+  const s = { kind, ...data, seen: now, ...(remember ? { remember: true, until: now + REMEMBER_MS } : {}) };
+  sessions.set(id, s);
+  if (remember) { saved[savedKey(id)] = seal(id, s); persist(); }
+  return `${COOKIE[kind]}=${id}; Path=/; HttpOnly; SameSite=Strict${remember ? `; Max-Age=${REMEMBER_MS / 1000}` : ''}`;
 }
 // End a session; returns a Set-Cookie value that deletes the cookie.
 function endSession(req, kind) {
   const id = U.parseCookies(req.headers.cookie)[COOKIE[kind]];
-  if (id) sessions.delete(id);
+  if (id) forget(id);
   return `${COOKIE[kind]}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`;
 }
 // End every session belonging to an address (after a reset or removal).
 function endSessionsFor(email) {
   for (const [id, s] of sessions) if (s.kind === 'user' && s.email === email) sessions.delete(id);
+  const who = whoKey(email);
+  let changed = false;
+  for (const [k, e] of Object.entries(saved)) if (e.who === who) { delete saved[k]; changed = true; }
+  if (changed) persist();
 }
 // Every 10 minutes, forget sessions that timed out.
 setInterval(() => {
   const now = Date.now();
-  for (const [id, s] of sessions) if (now - s.seen > IDLE[s.kind]) sessions.delete(id);
+  for (const [id, s] of sessions) if (expired(s, now)) sessions.delete(id);
+  let changed = false;
+  for (const [k, e] of Object.entries(saved)) if (now > e.until) { delete saved[k]; changed = true; }
+  if (changed) persist();
 }, 10 * 60e3).unref();
+
+// Over-the-air updates: the Updates page for the administrator (/admin/updates).
+const updates = require('./lib/updates').create({ repo: 'Dalexen/pemberley-webmail', appName: 'WebMail', dataDir: config.DATA_DIR, base: '/admin/updates' });
+const updateMsgs = new WeakMap();
 
 // ---------------------------------------------------------------------------
 // CSRF protection ("double submit"): a random token in a cookie must match the
@@ -268,7 +320,7 @@ async function handleLogin(req, res) {
     displayName: (rec && rec.displayName) || meta.displayName || localPart(email),
     userId: rec && rec.id,
     mustChange: Boolean(meta.mustChange),
-  }));
+  }, f.remember === '1' && !meta.mustChange));
   // Alias inboxes changed since they were last here? Update their filing rule.
   if (!meta.mustChange) syncFilters({ ...sess }).catch((e) => console.error('filing rule update failed', e.message));
   // One-time password? Go straight to "choose your password".
@@ -613,7 +665,7 @@ async function admin(req, res, pathname) {
       U.noteFailure(key);
       return U.html(res, V.adminLoginPage({ csrf, error: "That password isn't right." }), 401);
     }
-    withCookies(res, startSession('admin', {}));
+    withCookies(res, startSession('admin', {}, f.remember === '1'));
     return U.redirect(res, '/admin/users');
   }
   if (!s) return U.html(res, V.adminLoginPage({ csrf })); // not signed in
@@ -1032,6 +1084,13 @@ const main = http.createServer(async (req, res) => {
     if (p === '/change-password') return await handleChangePassword(req, res);
     if (p === '/api/auth/check' && req.method === 'POST') return await authCheck(req, res);
     if (p.startsWith('/api/provision/')) return await provision(req, res, p);
+    if (await updates.handle(req, res, p, {
+      current: (r) => { const a = getSession(r, 'admin'); if (a) a.admin = true; return a; },
+      csrf: csrfFor, csrfOk, readForm: U.readForm, redirect: U.redirect, loginUrl: '/admin',
+      sendHtml: (r, body, status = 200) => U.html(r, body, status),
+      page: (title, body, token) => V.adminShell(title, 'updates', body, token || ''), back: '',
+      takeMsg: (s) => { const m = updateMsgs.get(s); updateMsgs.delete(s); return m; }, setMsg: (s, m) => updateMsgs.set(s, m),
+    })) return undefined;
     if (p === '/admin' || p.startsWith('/admin/')) return await admin(req, res, p);
 
     const s = getSession(req, 'user');

@@ -70,7 +70,8 @@ ${flash(error, 'error')}
   <label class="cl-field"><span>User name:</span>
     <span class="pm-userfield"><input name="email" type="text" value="${esc(email)}" placeholder="for example: noah" autocomplete="username" autocapitalize="none" spellcheck="false" autofocus required><span class="pm-at" data-domain>@${esc(DOMAIN)}</span></span></label>
   <label class="cl-field"><span>Password:</span>
-    <input name="password" type="password" autocomplete="current-password" required></label>
+    <input name="password" type="password" autocomplete="current-password" enterkeyhint="go" required></label>
+  <label class="cl-remember"><input type="checkbox" name="remember" value="1"> Remember this computer for 30 days</label>
   <p><button class="cl-btn cl-btn-primary" type="submit">Sign in</button></p>
 </form>
 <p class="cl-muted cl-small">Forgot your password? Ask your administrator for a new one-time password.</p>`);
@@ -153,6 +154,7 @@ function adminShell(title, active, inner, csrf) {
         ${item('sending', 'Sending', 'sent')}
         ${item('cloudflare', 'Receiving', 'inbox')}
         ${item('status', 'Status', 'server')}
+        ${item('updates', 'Updates', 'download')}
       </div>
     </nav>
     <main class="cl-main">${inner}</main>
@@ -179,7 +181,8 @@ function adminLoginPage({ csrf, error }) {
 ${flash(error, 'error')}
 <form method="post" action="/admin/login">
   <input type="hidden" name="csrf" value="${esc(csrf)}">
-  <label class="cl-field"><span>Admin password:</span><input name="password" type="password" autocomplete="current-password" required autofocus></label>
+  <label class="cl-field"><span>Admin password:</span><input name="password" type="password" autocomplete="current-password" enterkeyhint="go" required autofocus></label>
+  <label class="cl-remember"><input type="checkbox" name="remember" value="1"> Remember this computer for 30 days</label>
   <p><button class="cl-btn cl-btn-primary" type="submit">Sign in</button> <a class="cl-btn" href="/">Go to webmail</a></p>
 </form>`);
 }
@@ -441,5 +444,5 @@ function messagePage(title, html) {
 
 module.exports = {
   loginPage, changePasswordPage, webmailPage, adminSetupPage, adminLoginPage, adminUsersPage, adminDomainsPage,
-  adminSendingPage, adminCloudflarePage, adminStatusPage, messagePage, page, BRAND,
+  adminSendingPage, adminCloudflarePage, adminStatusPage, messagePage, page, BRAND, adminShell,
 };

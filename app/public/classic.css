@@ -69,6 +69,10 @@ h1 { font-size: 22px; } h2 { font-size: 16px; } h3 { font-size: 13px; font-weigh
 .cl-header-links { margin-left: auto; display: flex; align-items: center; gap: 14px; font-size: 11px; }
 .cl-header-links a, .cl-header-links button { color: #fff; background: none; border: 0; padding: 0; cursor: pointer; }
 .cl-header-links strong { font-weight: 600; }
+.cl-header-links a.cl-update { background: #ffd34d; color: #3b2a00; border-radius: 9px; padding: 1px 9px; font-weight: 600; }
+/* "Remember this computer" and other single check boxes under a form. */
+.cl-remember { display: flex; align-items: center; gap: 6px; margin: 8px 0 2px; font-size: 12px; cursor: pointer; }
+.cl-remember input { margin: 0; }
 
 /* ---- Toolbar: the light gradient strip under the header ---- */
 .cl-toolbar {

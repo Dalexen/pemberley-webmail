@@ -149,6 +149,24 @@
     // Podcasts (codename Longbourn): a microphone, on purple.
     podcasts: () => orb('lp', '#b493f2', '#4d2f9e',
       '<rect x="25" y="14" width="14" height="23" rx="7" fill="#fff"/><path d="M19 30a13 13 0 0 0 26 0M32 43v7M25 50h14" fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round"/>'),
+    // Torrents: a download arrow into a tray, on green.
+    torrents: () => orb('tr', '#7fd99a', '#1e7a45',
+      '<path d="M32 12v24M22 27l10 10 10-10" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><path d="M14 40v8h36v-8" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>'),
+    // Speed Test: a speedometer, on cyan.
+    speedtest: () => orb('st', '#6fd0f5', '#0f6c99',
+      '<path d="M13 43a19 19 0 1 1 38 0" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/><path d="M32 43 42 27" stroke="#fff" stroke-width="4.5" stroke-linecap="round"/><circle cx="32" cy="43" r="4.5" fill="#fff"/>'),
+    // Assistant: a speech bubble with a spark, on indigo.
+    assistant: () => orb('as', '#9aa8ff', '#3340a8',
+      '<path d="M12 18h40v24H30l-9 8v-8h-9z" fill="#fff" stroke-linejoin="round"/><path d="M32 22l2.6 6.4L41 31l-6.4 2.6L32 40l-2.6-6.4L23 31l6.4-2.6z" fill="#3340a8"/>'),
+    // Game servers: a server box with a joystick button, on red-orange.
+    gameservers: () => orb('gs', '#ff9b7a', '#b33a12',
+      '<rect x="14" y="14" width="36" height="14" rx="3" fill="#fff"/><rect x="14" y="34" width="36" height="14" rx="3" fill="#fff"/><circle cx="42" cy="21" r="3" fill="#b33a12"/><circle cx="42" cy="41" r="3" fill="#b33a12"/><path d="M19 21h12M19 41h12" stroke="#b33a12" stroke-width="3" stroke-linecap="round"/>'),
+    // Any other link: a globe, on grey-blue.
+    link: () => orb('ln', '#b9c7d9', '#4b5e78',
+      '<circle cx="32" cy="32" r="17" fill="none" stroke="#fff" stroke-width="4"/><path d="M15 32h34M32 15c-9 9-9 25 0 34M32 15c9 9 9 25 0 34" fill="none" stroke="#fff" stroke-width="3.5"/>'),
+    // Media server (e.g. Jellyfin): a play button on a screen, on violet.
+    media: () => orb('md', '#d08bf0', '#6a1f8f',
+      '<rect x="12" y="16" width="40" height="28" rx="4" fill="#fff"/><path d="M28 23v14l12-7z" fill="#6a1f8f"/><path d="M24 50h16" stroke="#fff" stroke-width="4" stroke-linecap="round"/>'),
   };
 
   // Everything this file offers.

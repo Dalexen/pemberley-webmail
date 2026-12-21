@@ -20,6 +20,14 @@ filtered by the [Stalwart](https://stalw.art) mail server, which runs beside it.
 > The look is inspired by webmail of around 2008–2011. WebMail isn't affiliated
 > with Microsoft or any other mail provider, and it uses its own names and icons.
 
+
+## What's new in 1.3.0
+
+- **Updates itself**: an Updates page for administrators checks GitHub for new releases, installs one with a click, and can install them by itself at night (3–5 a.m.).
+- **Remember this computer**: a box on the sign-in page keeps you signed in on that device for 30 days.
+- Press Enter in the password box to sign in (mail and admin sign-in pages).
+- Remembered sign-ins are kept encrypted (AES-256-GCM) on the server, so they survive restarts.
+
 ## How it works
 
 ```
